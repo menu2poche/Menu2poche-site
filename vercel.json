@@ -1,14 +1,36 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "cleanUrls": true,
   "headers": [
-    { "source": "/config.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
+    {
+      "source": "/config.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    }
   ],
   "rewrites": [
-    { "source": "/admin", "destination": "/index.html" },
-    { "source": "/food-716", "destination": "/index.html" },
-    { "source": "/food-716/commercant", "destination": "/index.html" },
-    { "source": "/garage-vollmer", "destination": "/index.html" },
-    { "source": "/garage-vollmer/admin", "destination": "/index.html" }
+    {
+      "source": "/admin",
+      "destination": "/"
+    },
+    {
+      "source": "/food-716",
+      "destination": "/"
+    },
+    {
+      "source": "/food-716/commercant",
+      "destination": "/"
+    },
+    {
+      "source": "/garage-vollmer",
+      "destination": "/"
+    },
+    {
+      "source": "/garage-vollmer/admin",
+      "destination": "/"
+    }
   ]
 }
