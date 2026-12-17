@@ -1,0 +1,407 @@
+// Espace client /:slug — menu, personnalisation, panier,
+// commande payée en ligne (démo) ou à table, suivi en direct.
+(function () {
+  window.VueClient = function (app, slug) {
+    let commerce = null;
+    let panier = JSON.parse(localStorage.getItem("m2p_panier_" + slug) || "[]");
+    let catSel = "tout";
+    let recherche = "";
+    let suiviId = localStorage.getItem("m2p_suivi_" + slug) || null;
+    let commandes = [];
+    let suggestionVue = false;
+
+    app.innerHTML = `<div class="vide"><p>Chargement du menu…</p></div>`;
+
+    const sauverPanier = () => localStorage.setItem("m2p_panier_" + slug, JSON.stringify(panier));
+    const totalPanier = () => panier.reduce((n, l) => n + l.prix_cents * l.qte, 0);
+    const nbArticles = () => panier.reduce((n, l) => n + l.qte, 0);
+
+    function rendre() {
+      if (!commerce) return;
+      const cats = commerce.categories || [];
+      const q = recherche.trim().toLowerCase();
+      const visibles = cats
+        .filter((c) => catSel === "tout" || c.id === catSel)
+        .map((c) => ({ ...c, items: c.items.filter((i) =>
+          !q || i.name.toLowerCase().includes(q) || (i.desc || "").toLowerCase().includes(q)) }))
+        .filter((c) => c.items.length);
+      const suivi = commandes.find((c) => c.id === suiviId);
+
+      app.innerHTML = `
+      ${bandeauDemo()}
+      <div class="topbar"><div class="wrap">
+        <div><h1>${esc(commerce.nom).replace(/(\d+)$/, ' <span class="o">$1</span>')}</h1>
+        <div class="infos">${esc(commerce.infos || "")}</div></div>
+        ${commerce.telephone ? `<a class="btn btn-orange" style="padding:11px 18px" href="tel:${esc(commerce.telephone.replace(/\s/g, ""))}">Appeler</a>` : ""}
+      </div></div>
+      <div class="hero-commerce"><img src="${esc(commerce.hero)}" alt="${esc(commerce.nom)}">
+        <div class="sur"><div class="wrap" style="padding:0">
+          <span class="chip">Commande en ligne et à table</span>
+          <h2 style="margin:10px 0 4px;font-size:1.9rem;font-weight:800">Bienvenue chez ${esc(commerce.nom)}</h2>
+          <div>${esc(commerce.ville || "")}${commerce.telephone ? " · " + esc(commerce.telephone) : ""}</div>
+        </div></div>
+      </div>
+      <div class="wrap" style="padding-bottom:120px">
+        ${suivi ? blocSuivi(suivi) : ""}
+        <input class="recherche" id="recherche" type="search" placeholder="Rechercher un plat, un burger, une pizza…" value="${esc(recherche)}">
+        <div class="cats">
+          <button class="cat-btn ${catSel === "tout" ? "sel" : ""}" data-cat="tout">Tout</button>
+          ${cats.map((c) => `<button class="cat-btn ${catSel === c.id ? "sel" : ""}" data-cat="${esc(c.id)}">${esc(c.label)}</button>`).join("")}
+        </div>
+        ${visibles.length ? visibles.map((c) => `
+          <h2 class="cat-titre">${esc(c.label)}</h2>
+          ${c.note ? `<p class="cat-note">${esc(c.note)}</p>` : ""}
+          <div class="articles">
+            ${c.items.map((i) => `
+            <button class="article" data-article="${esc(c.id)}|${esc(i.id)}">
+              <img src="${esc(i.image || c.image || "")}" alt="${esc(i.name)}" loading="lazy">
+              <span class="corps" style="display:block">
+                ${i.badge ? `<span class="badge-art">${esc(i.badge)}</span>` : ""}
+                <h3>${esc(i.name)}</h3>
+                <p>${esc(i.desc || (i.ingredients || []).slice(0, 5).join(", "))}</p>
+                <span class="prix">${eur(i.priceCents)}${i.priceNote ? ` <small style="color:var(--muted)">${esc(i.priceNote)}</small>` : ""}</span>
+              </span>
+            </button>`).join("")}
+          </div>`).join("")
+        : `<div class="vide"><p>Aucun plat ne correspond à votre recherche.</p></div>`}
+        <p style="color:var(--muted);text-align:center;margin-top:44px;font-size:.9rem">
+          Menu digital créé par <a href="/" style="font-weight:800;color:var(--orange)">Menu2Poche</a> · Prix et allergènes validés par le commerçant.</p>
+      </div>
+      ${panier.length ? `<button class="barre-panier" id="voir-panier">
+        <span>Voir mon panier · ${nbArticles()} article${nbArticles() > 1 ? "s" : ""}</span><span>${eur(totalPanier())}</span></button>` : ""}`;
+
+      const champ = app.querySelector("#recherche");
+      champ.addEventListener("input", () => {
+        recherche = champ.value;
+        const pos = champ.selectionStart;
+        rendre();
+        const c2 = app.querySelector("#recherche");
+        c2.focus(); c2.setSelectionRange(pos, pos);
+      });
+      app.querySelectorAll("[data-cat]").forEach((b) =>
+        b.addEventListener("click", () => { catSel = b.dataset.cat; rendre(); }));
+      app.querySelectorAll("[data-article]").forEach((b) =>
+        b.addEventListener("click", () => {
+          const [catId, itemId] = b.dataset.article.split("|");
+          const cat = cats.find((c) => c.id === catId);
+          const item = cat.items.find((i) => i.id === itemId);
+          ouvrirArticle(cat, item);
+        }));
+      const vp = app.querySelector("#voir-panier");
+      if (vp) vp.addEventListener("click", ouvrirPanier);
+      const fermerSuivi = app.querySelector("#fermer-suivi");
+      if (fermerSuivi) fermerSuivi.addEventListener("click", () => {
+        suiviId = null; localStorage.removeItem("m2p_suivi_" + slug); rendre();
+      });
+    }
+
+    function blocSuivi(cmd) {
+      const etapes = ["nouvelle", "preparation", "prete", "servie"];
+      const libelles = { nouvelle: "Reçue", preparation: "En préparation", prete: "Prête", servie: "Servie" };
+      const idx = etapes.indexOf(cmd.statut);
+      return `<div class="carte" style="margin-top:22px;border-color:var(--orange)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+          <h3 style="margin:0">Commande ${esc(cmd.numero || "")} — ${eur(cmd.total_cents)}</h3>
+          <button class="btn btn-ghost" id="fermer-suivi" style="padding:8px 16px">Masquer</button>
+        </div>
+        ${cmd.statut === "annulee" ? `<div class="erreur">Cette commande a été annulée. Merci de voir avec le comptoir.</div>` : `
+        <div class="suivi-etapes">${etapes.map((e, i) => `
+          <div class="etape ${i <= idx ? "fait" : ""}"><div class="rond">${i <= idx ? "✓" : i + 1}</div>${libelles[e]}</div>`).join("")}
+        </div>
+        <p style="color:var(--muted);margin:0">${cmd.type === "sur_place"
+          ? `Table ${esc(cmd.table_numero)} · ${cmd.paiement_statut === "payee_comptoir" ? "Payée au comptoir, merci !" : "À régler au comptoir."}`
+          : "Commande payée en ligne. Présentez votre numéro au comptoir."}</p>`}
+      </div>`;
+    }
+
+    function ouvrirArticle(cat, item) {
+      const choix = { sauces: [], sansSauce: false, sans: [], groupes: {}, qte: 1 };
+      (item.groups || []).forEach((g) => { choix.groupes[g.id] = g.min > 0 ? [g.choices[0].label] : []; });
+      const modal = ouvrirModal("");
+      function prixUnitaire() {
+        let p = item.priceCents;
+        (item.groups || []).forEach((g) => (choix.groupes[g.id] || []).forEach((label) => {
+          const c = g.choices.find((x) => x.label === label);
+          if (c) p += c.deltaCents;
+        }));
+        return p;
+      }
+      function rendreModal() {
+        modal.innerHTML = `
+        <button class="fermer" id="m-fermer" aria-label="Fermer">×</button>
+        <img class="hero-art" src="${esc(item.image || cat.image || "")}" alt="${esc(item.name)}">
+        <h2>${esc(item.name)}</h2>
+        <p style="color:var(--muted);line-height:1.55">${esc(item.desc || (item.ingredients || []).join(", "))}</p>
+        <div style="font-weight:800;color:var(--orange);font-size:1.25rem">${eur(item.priceCents)}${item.priceNote ? ` <small style="color:var(--muted);font-size:.9rem">${esc(item.priceNote)}</small>` : ""}</div>
+
+        ${(item.groups || []).map((g) => `
+        <div class="groupe"><h3>${esc(g.label)} ${g.required ? "*" : ""}</h3>
+          <p class="aide">${g.min === g.max ? `Choisissez ${g.min} option${g.min > 1 ? "s" : ""}.` : `Entre ${g.min} et ${g.max} choix.`}</p>
+          <div class="pastilles">${g.choices.map((c) => `
+            <button class="pastille ${(choix.groupes[g.id] || []).includes(c.label) ? "sel" : ""}"
+              data-groupe="${esc(g.id)}" data-choix="${esc(c.label)}">${esc(c.label)}${c.deltaCents ? ` +${eur(c.deltaCents)}` : ""}</button>`).join("")}
+          </div>
+        </div>`).join("")}
+
+        ${item.sauceRequired ? `
+        <div class="groupe"><h3>Vos sauces *</h3>
+          <p class="aide">Choisissez 1 ou 2 sauces, ou « Sans sauce ».</p>
+          <div class="pastilles">
+            <button class="pastille ${choix.sansSauce ? "sel" : ""}" id="sans-sauce">Sans sauce</button>
+            ${(commerce.sauces || []).map((s) => `
+            <button class="pastille ${choix.sauces.includes(s) ? "sel" : ""}" data-sauce="${esc(s)}">${esc(s)}</button>`).join("")}
+          </div>
+        </div>` : ""}
+
+        ${(item.ingredients || []).length ? `
+        <div class="groupe"><h3>Retirer un ingrédient</h3>
+          <p class="aide">Touchez ce que vous ne voulez pas : il sera affiché en rouge « SANS … » pour la cuisine.</p>
+          <div class="pastilles">${item.ingredients.map((ing) => `
+            <button class="pastille sans ${choix.sans.includes(ing) ? "sel" : ""}" data-sans="${esc(ing)}">${choix.sans.includes(ing) ? "SANS " : ""}${esc(ing)}</button>`).join("")}
+          </div>
+        </div>` : ""}
+
+        <div id="m-erreur"></div>
+        <div style="display:flex;gap:14px;align-items:center;margin-top:24px">
+          <span class="qte"><button id="q-moins">−</button><strong>${choix.qte}</strong><button id="q-plus">+</button></span>
+          <button class="btn btn-orange" id="m-ajouter" style="flex:1">Ajouter au panier · ${eur(prixUnitaire() * choix.qte)}</button>
+        </div>`;
+        modal.querySelector("#m-fermer").addEventListener("click", fermerModal);
+        modal.querySelectorAll("[data-groupe]").forEach((b) => b.addEventListener("click", () => {
+          const g = item.groups.find((x) => x.id === b.dataset.groupe);
+          const sel = choix.groupes[g.id] || [];
+          if (sel.includes(b.dataset.choix)) {
+            if (sel.length > g.min) choix.groupes[g.id] = sel.filter((x) => x !== b.dataset.choix);
+          } else if (g.max === 1) choix.groupes[g.id] = [b.dataset.choix];
+          else if (sel.length < g.max) choix.groupes[g.id] = [...sel, b.dataset.choix];
+          else toast(`Maximum ${g.max} choix pour ${g.label.toLowerCase()}.`);
+          rendreModal();
+        }));
+        const ss = modal.querySelector("#sans-sauce");
+        if (ss) ss.addEventListener("click", () => {
+          choix.sansSauce = !choix.sansSauce;
+          if (choix.sansSauce) choix.sauces = [];
+          rendreModal();
+        });
+        modal.querySelectorAll("[data-sauce]").forEach((b) => b.addEventListener("click", () => {
+          const s = b.dataset.sauce;
+          if (choix.sauces.includes(s)) choix.sauces = choix.sauces.filter((x) => x !== s);
+          else if (choix.sauces.length < 2) { choix.sauces.push(s); choix.sansSauce = false; }
+          else { toast("2 sauces maximum par plat."); return; }
+          rendreModal();
+        }));
+        modal.querySelectorAll("[data-sans]").forEach((b) => b.addEventListener("click", () => {
+          const ing = b.dataset.sans;
+          choix.sans = choix.sans.includes(ing) ? choix.sans.filter((x) => x !== ing) : [...choix.sans, ing];
+          rendreModal();
+        }));
+        modal.querySelector("#q-moins").addEventListener("click", () => { choix.qte = Math.max(1, choix.qte - 1); rendreModal(); });
+        modal.querySelector("#q-plus").addEventListener("click", () => { choix.qte = Math.min(20, choix.qte + 1); rendreModal(); });
+        modal.querySelector("#m-ajouter").addEventListener("click", () => {
+          for (const g of item.groups || []) {
+            const n = (choix.groupes[g.id] || []).length;
+            if (n < g.min) {
+              modal.querySelector("#m-erreur").innerHTML =
+                `<div class="erreur">Choisissez ${g.min} option${g.min > 1 ? "s" : ""} pour « ${esc(g.label)} ».</div>`;
+              return;
+            }
+          }
+          if (item.sauceRequired && !choix.sansSauce && choix.sauces.length === 0) {
+            modal.querySelector("#m-erreur").innerHTML =
+              `<div class="erreur">Choisissez au moins une sauce, ou « Sans sauce ».</div>`;
+            return;
+          }
+          const options = [];
+          (item.groups || []).forEach((g) => (choix.groupes[g.id] || []).forEach((label) => {
+            if (label !== "Seul") options.push(label);
+          }));
+          panier.push({
+            nom: item.name, qte: choix.qte, prix_cents: prixUnitaire(),
+            options, sauces: choix.sansSauce ? ["Sans sauce"] : [...choix.sauces], sans: [...choix.sans],
+          });
+          sauverPanier();
+          if (!suggestionVue) { suggestionVue = true; ouvrirSuggestion(); }
+          else { fermerModal(); toast(`${item.name} ajouté au panier.`); rendre(); }
+        });
+      }
+      rendreModal();
+    }
+
+    function articleSuggestion() {
+      const toutes = (commerce.categories || []).flatMap((c) => c.items.map((i) => ({ cat: c, item: i })));
+      return toutes.find((x) => /canette|boisson|coca/i.test(x.item.name))
+        || toutes.find((x) => x.cat.id === "desserts-boissons") || null;
+    }
+    function ouvrirSuggestion() {
+      const s = articleSuggestion();
+      if (!s) { fermerModal(); rendre(); return; }
+      const modal = ouvrirModal(`
+        <button class="fermer" id="s-fermer" aria-label="Fermer">×</button>
+        <h2>Et avec ça ?</h2>
+        <p style="color:var(--muted)">Une boisson fraîche pour accompagner votre commande ?</p>
+        <div class="choix" style="margin-top:18px">
+          <img class="vignette" src="${esc(s.item.image || s.cat.image || "")}" alt="">
+          <span class="grow"><span class="titre-choix">${esc(s.item.name)}</span>
+          <span class="desc-choix" style="display:block">${eur(s.item.priceCents)}</span></span>
+          <button class="btn btn-orange" id="s-ajouter" style="padding:11px 20px">Ajouter</button>
+        </div>
+        <button class="btn btn-ghost" id="s-non" style="width:100%">Non merci, continuer</button>`);
+      const fin = () => { fermerModal(); rendre(); };
+      modal.querySelector("#s-fermer").addEventListener("click", fin);
+      modal.querySelector("#s-non").addEventListener("click", fin);
+      modal.querySelector("#s-ajouter").addEventListener("click", () => {
+        panier.push({ nom: s.item.name, qte: 1, prix_cents: s.item.priceCents, options: [], sauces: [], sans: [] });
+        sauverPanier(); toast(`${s.item.name} ajouté au panier.`); fin();
+      });
+    }
+
+    function lignesHtml() {
+      return panier.map((l, i) => `
+      <div class="ligne-panier">
+        <div><strong>${l.qte} × ${esc(l.nom)}</strong>
+          <div class="details">
+            ${l.options.length ? esc(l.options.join(" · ")) + "<br>" : ""}
+            ${l.sauces.length ? "Sauces : " + esc(l.sauces.join(", ")) + "<br>" : ""}
+            ${l.sans.map((s) => `<span class="sans-rouge">SANS ${esc(s)}</span>`).join(" · ")}
+          </div>
+        </div>
+        <div style="text-align:right"><strong>${eur(l.prix_cents * l.qte)}</strong><br>
+          <button data-retirer="${i}" style="border:0;background:none;color:var(--rouge);font-weight:700;padding:4px 0">Retirer</button></div>
+      </div>`).join("");
+    }
+
+    function ouvrirPanier() {
+      const s = articleSuggestion();
+      const modal = ouvrirModal(`
+        <button class="fermer" id="p-fermer" aria-label="Fermer">×</button>
+        <h2>Mon panier</h2>
+        <div id="p-lignes">${lignesHtml()}</div>
+        ${s ? `<div class="suggestion"><strong>Et avec ça ?</strong>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:8px">
+            <span>${esc(s.item.name)} · ${eur(s.item.priceCents)}</span>
+            <button class="btn btn-orange" id="p-suggestion" style="padding:10px 18px">Ajouter</button>
+          </div></div>` : ""}
+        <div style="display:flex;justify-content:space-between;font-size:1.2rem;font-weight:800;margin:18px 0">
+          <span>Total</span><span>${eur(totalPanier())}</span></div>
+        <label class="champ">Votre prénom (optionnel)<input id="p-nom" autocomplete="name" placeholder="Pour vous appeler quand c'est prêt"></label>
+        <button class="btn btn-orange" id="p-payer" style="width:100%;margin-bottom:12px">Commander et payer en ligne · ${eur(totalPanier())}</button>
+        <div style="border-top:2px solid var(--gris2);padding-top:18px">
+          <h3 style="margin:0 0 6px">Vous mangez sur place ?</h3>
+          <p style="color:var(--muted);margin:0 0 12px">Commandez depuis votre table, payez au comptoir.</p>
+          <label class="champ">Numéro de table *<input id="p-table" inputmode="numeric" placeholder="Ex. 12"></label>
+          <div id="p-erreur"></div>
+          <button class="btn btn-noir" id="p-surplace" style="width:100%">Manger sur place · envoyer en cuisine</button>
+        </div>`);
+      modal.querySelector("#p-fermer").addEventListener("click", fermerModal);
+      modal.querySelectorAll("[data-retirer]").forEach((b) => b.addEventListener("click", () => {
+        panier.splice(Number(b.dataset.retirer), 1); sauverPanier();
+        if (!panier.length) { fermerModal(); rendre(); } else ouvrirPanier();
+      }));
+      const sug = modal.querySelector("#p-suggestion");
+      if (sug) sug.addEventListener("click", () => {
+        panier.push({ nom: s.item.name, qte: 1, prix_cents: s.item.priceCents, options: [], sauces: [], sans: [] });
+        sauverPanier(); ouvrirPanier();
+      });
+      modal.querySelector("#p-payer").addEventListener("click", () => ouvrirPaiement(modal.querySelector("#p-nom").value.trim()));
+      modal.querySelector("#p-surplace").addEventListener("click", async () => {
+        const table = modal.querySelector("#p-table").value.trim();
+        if (!table) {
+          modal.querySelector("#p-erreur").innerHTML =
+            `<div class="erreur">Indiquez votre numéro de table pour commander sur place.</div>`;
+          modal.querySelector("#p-table").focus();
+          return;
+        }
+        await envoyerCommande({
+          type: "sur_place", table_numero: table,
+          client_nom: modal.querySelector("#p-nom").value.trim(),
+          paiement_statut: "non_payee", paiement_moyen: "",
+        });
+      });
+    }
+
+    function ouvrirPaiement(nom) {
+      const modal = ouvrirModal(`
+        <button class="fermer" id="pay-fermer" aria-label="Fermer">×</button>
+        <h2>Paiement</h2>
+        <div class="bandeau-demo" style="border-radius:12px;margin:14px 0">Paiement de démonstration — aucun argent réel n'est débité. Le vrai paiement Stripe sera branché à la mise en service.</div>
+        <div style="display:flex;justify-content:space-between;font-size:1.2rem;font-weight:800;margin:14px 0">
+          <span>Total à payer</span><span>${eur(totalPanier())}</span></div>
+        <button class="btn btn-noir" id="pay-apple" style="width:100%;margin-bottom:10px"> Apple Pay (démo)</button>
+        <button class="btn btn-ghost" id="pay-google" style="width:100%;margin-bottom:20px">G Pay · Google Pay (démo)</button>
+        <h3 style="margin:0 0 6px">Ou par carte bancaire (démo)</h3>
+        <p style="color:var(--muted);margin:0 0 14px">Pour tester, écrivez <strong>test</strong> dans les trois champs.</p>
+        <label class="champ">Numéro de carte<input id="pay-numero" inputmode="numeric" placeholder="test" autocomplete="off"></label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+          <label class="champ">Expiration<input id="pay-exp" placeholder="test" autocomplete="off"></label>
+          <label class="champ">Code à 3 chiffres<input id="pay-cvc" placeholder="test" autocomplete="off"></label>
+        </div>
+        <div id="pay-erreur"></div>
+        <button class="btn btn-orange" id="pay-carte" style="width:100%">Payer ${eur(totalPanier())} (démo)</button>`);
+      modal.querySelector("#pay-fermer").addEventListener("click", fermerModal);
+      const payer = (moyen) => envoyerCommande({
+        type: "en_ligne", table_numero: null, client_nom: nom,
+        paiement_statut: "payee_en_ligne", paiement_moyen: moyen,
+      });
+      modal.querySelector("#pay-apple").addEventListener("click", () => payer("Apple Pay (démo)"));
+      modal.querySelector("#pay-google").addEventListener("click", () => payer("Google Pay (démo)"));
+      modal.querySelector("#pay-carte").addEventListener("click", () => {
+        const ok = ["pay-numero", "pay-exp", "pay-cvc"]
+          .every((id) => modal.querySelector("#" + id).value.trim().toLowerCase() === "test");
+        if (!ok) {
+          modal.querySelector("#pay-erreur").innerHTML =
+            `<div class="erreur">Paiement démo : écrivez « test » dans les trois champs de la carte.</div>`;
+          return;
+        }
+        payer("Carte bancaire (démo)");
+      });
+    }
+
+    async function envoyerCommande(partiel) {
+      try {
+        const cmd = await window.M2P.creerCommande({
+          commerce_slug: slug, lignes: panier, total_cents: totalPanier(),
+          statut: "nouvelle", ...partiel,
+        });
+        panier = []; sauverPanier();
+        suiviId = cmd.id; localStorage.setItem("m2p_suivi_" + slug, cmd.id);
+        commandes = await window.M2P.listerCommandes(slug);
+        const modal = ouvrirModal(`
+          <div style="text-align:center;padding:14px 0">
+            <div style="font-size:3.2rem">✓</div>
+            <h2>${cmd.type === "sur_place" ? "Commande envoyée en cuisine" : "Commande confirmée"}</h2>
+            <p style="color:var(--muted);line-height:1.6">
+              Numéro <strong style="color:var(--texte)">${esc(cmd.numero || "")}</strong> · ${eur(cmd.total_cents)}<br>
+              ${cmd.type === "sur_place"
+                ? `Table ${esc(cmd.table_numero)} · à régler au comptoir.`
+                : "Payée en ligne (démo). Présentez votre numéro au comptoir."}
+            </p>
+            <button class="btn btn-orange" id="ok-suivi" style="width:100%">Suivre ma commande</button>
+          </div>`);
+        modal.querySelector("#ok-suivi").addEventListener("click", () => { fermerModal(); rendre(); });
+        rendre();
+      } catch (e) {
+        toast("L'envoi a échoué : " + (e.message || e));
+      }
+    }
+
+    (async () => {
+      try {
+        commerce = await window.M2P.commerceParSlug(slug);
+      } catch (e) {
+        app.innerHTML = `<div class="vide"><h1>Menu indisponible</h1><p>${esc(e.message || e)}</p></div>`;
+        return;
+      }
+      if (!commerce) {
+        app.innerHTML = `<div class="vide"><h1>Commerce introuvable</h1>
+          <p>L'adresse menu2poche.fr/${esc(slug)} ne correspond à aucun commerce.</p>
+          <p><a class="btn btn-orange" href="/">Découvrir Menu2Poche</a></p></div>`;
+        return;
+      }
+      document.title = commerce.nom + " — Menu et commande · Menu2Poche";
+      commandes = await window.M2P.listerCommandes(slug).catch(() => []);
+      rendre();
+    })();
+
+    return window.M2P.surCommandes(slug, (cs) => { commandes = cs; if (commerce) rendre(); });
+  };
+})();
