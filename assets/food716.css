@@ -31,7 +31,10 @@ body.f716 .article img{height:190px}
 body.f716 .article p{color:#c9c9cf}
 body.f716 .article .prix{color:#ff6a00;font-size:1.22rem}
 body.f716 .article .badge-art{background:#dc2626}
-body.f716 .f716-plus{float:right;width:38px;height:38px;border-radius:50%;background:#ff5a00;color:#fff;display:flex;align-items:center;justify-content:center;font-size:1.45rem;font-weight:800;line-height:1;box-shadow:0 8px 20px rgba(255,90,0,.4)}
+body.f716 .f716-plus{float:right;position:relative;width:32px;height:32px;border-radius:50%;background:#ff5a00;color:transparent;font-size:0;box-shadow:0 6px 16px rgba(255,90,0,.35)}
+body.f716 .f716-plus::before,body.f716 .f716-plus::after{content:"";position:absolute;left:50%;top:50%;background:#fff;border-radius:2px;transform:translate(-50%,-50%)}
+body.f716 .f716-plus::before{width:14px;height:3px}
+body.f716 .f716-plus::after{width:3px;height:14px}
 body.f716 .barre-panier{background:linear-gradient(90deg,#ff5a00,#ff3d00);box-shadow:0 16px 38px rgba(255,70,0,.45)}
 body.f716 .carte{background:#141414;border-color:#2b2b2b;color:#fff}
 body.f716 .carte p{color:#d4d4d8}
