@@ -136,5 +136,3 @@ js/app.js           routeur et utilitaires
 - Sans engagement. Acompte 50 €, solde à la mise en ligne.
 - Téléphone affiché : 07 52 22 94 57, à remplacer par la ligne pro
   dans `config.js` dès qu'elle est active.
-
-Déploiement automatique : chaque modification poussée ici part en ligne sur menu2poche.fr via Vercel.

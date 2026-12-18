@@ -55,14 +55,25 @@
   if (MODE === "demo") seedDemo();
 
   // ---------- normalisation ----------
+  // Ruptures stockées en marqueur en fin du champ infos du commerce
+  // (pas de colonne dédiée en base) : [[RUPTURES:slug1,slug2]]
+  // Le marqueur est retiré des infos affichées.
   function normCommerce(c) {
+    let infos = c.infos || "";
+    let ruptures = c.ruptures || [];
+    const m = infos.match(/\[\[RUPTURES:([^\]]*)\]\]/);
+    if (m) {
+      ruptures = m[1] ? m[1].split(",").filter(Boolean) : [];
+      infos = infos.replace(m[0], "").trim();
+    }
     return {
       id: c.id, slug: c.slug, nom: c.nom, type: c.type || "", ville: c.ville || "",
       telephone: c.telephone || "", formule: c.formule || "commande",
-      code_commercant: c.code_commercant || "", infos: c.infos || "",
+      code_commercant: c.code_commercant || "", infos,
       hero: c.hero || "/assets/food716/hero.jpg",
       sauces: c.sauces || window.FOOD716.sauces,
       categories: c.categories || [], actif: c.actif !== false,
+      ruptures,
     };
   }
   function normCommande(c) {
@@ -86,7 +97,13 @@
   async function commerceParSlug(slug) {
     if (MODE === "demo") {
       const c = lire(K.commerces, []).find((x) => x.slug === slug);
-      return c ? normCommerce(c) : null;
+      if (!c) return null;
+      const commerce = normCommerce(c);
+      commerce.categories = (commerce.categories || []).map((cat) => ({
+        ...cat,
+        items: (cat.items || []).map((i) => ({ ...i, rupture: (commerce.ruptures || []).includes(i.id) })),
+      }));
+      return commerce;
     }
     const { data, error } = await sb.from("commerces").select("*").eq("slug", slug).maybeSingle();
     if (error) throw error;
@@ -105,11 +122,18 @@
           image: a.image || "", ingredients: a.ingredients || [],
           sauceRequired: Boolean(a.sauce_obligatoire), groups: a.groupes || [],
           badge: a.badge || undefined,
+          rupture: (commerce.ruptures || []).includes(a.slug),
         })),
       }));
     } else if (slug === "food-716") {
       // Repli : carte intégrée tant que le seed n'est pas exécuté.
       commerce.categories = window.FOOD716.categories;
+    }
+    if (MODE === "demo" || !(cats && cats.length)) {
+      commerce.categories = (commerce.categories || []).map((cat) => ({
+        ...cat,
+        items: (cat.items || []).map((i) => ({ ...i, rupture: (commerce.ruptures || []).includes(i.id) })),
+      }));
     }
     return commerce;
   }
@@ -129,6 +153,19 @@
     }).select().single();
     if (error) throw error;
     return normCommerce(data);
+  }
+
+  async function majCommerce(slug, patch) {
+    if (MODE === "demo") {
+      const tous = lire(K.commerces, []);
+      const i = tous.findIndex((x) => x.slug === slug);
+      if (i >= 0) { tous[i] = { ...tous[i], ...patch }; ecrire(K.commerces, tous); }
+      return;
+    }
+    const { data, error } = await sb.from("commerces").update(patch)
+      .eq("slug", slug).select();
+    if (error) throw error;
+    if (!data || !data.length) throw new Error("Mise à jour refusée par la base (droits).");
   }
 
   async function listerCommandes(slug) {
@@ -369,7 +406,7 @@
 
   window.M2P = {
     MODE, cfg, uid, today,
-    listerCommerces, commerceParSlug, creerCommerce,
+    listerCommerces, commerceParSlug, creerCommerce, majCommerce,
     listerCommandes, creerCommande, majCommande, reinitialiserJournee,
     listerDevis, creerDevis, majDevis, surCommandes,
     garageHorairesDefaut, garagePrestationsDefaut,

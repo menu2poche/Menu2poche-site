@@ -25,13 +25,14 @@
       const est716 = slug === "food-716";
 
       const carteArticle = (c, i) => `
-            <button class="article" data-article="${esc(c.id)}|${esc(i.id)}">
+            <button class="article ${i.rupture ? "en-rupture" : ""}" ${i.rupture ? "disabled" : `data-article="${esc(c.id)}|${esc(i.id)}"`}>
               <img src="${esc(i.image || c.image || "")}" alt="${esc(i.name)}" loading="lazy">
+              ${i.rupture ? `<span class="bandeau-rupture">RUPTURE — Victime de son succès !</span>` : ""}
               <span class="corps" style="display:block">
                 ${i.badge ? `<span class="badge-art">${esc(i.badge)}</span>` : ""}
                 <h3>${esc(i.name)}</h3>
                 <p>${esc(i.desc || (i.ingredients || []).slice(0, 5).join(", "))}</p>
-                <span class="f716-plus" aria-hidden="true">+</span><span class="prix">${eur(i.priceCents)}${i.priceNote ? ` <small style="color:var(--muted)">${esc(i.priceNote)}</small>` : ""}</span>
+                ${i.rupture ? "" : `<span class="f716-plus" aria-hidden="true">+</span>`}<span class="prix">${eur(i.priceCents)}${i.priceNote ? ` <small style="color:var(--muted)">${esc(i.priceNote)}</small>` : ""}</span>
               </span>
             </button>`;
 
@@ -135,6 +136,21 @@
       });
     }
 
+    function textePreparation(cmd) {
+      if (cmd.statut !== "preparation") return "";
+      const meta = (cmd.lignes || []).find((l) => l && l._meta === "preparation");
+      if (!meta || !meta.minutes) return "";
+      const debut = new Date(meta.debut || cmd.created_at).getTime();
+      const preteA = new Date(debut + meta.minutes * 60000);
+      const reste = Math.ceil((preteA.getTime() - Date.now()) / 60000);
+      const hh = String(preteA.getHours()).padStart(2, "0");
+      const mm = String(preteA.getMinutes()).padStart(2, "0");
+      const texte = reste > 0
+        ? `En préparation — prête dans environ ${reste} minute${reste > 1 ? "s" : ""} (vers ${hh}:${mm}).`
+        : "En préparation — prête d'un moment à l'autre.";
+      return `<p class="suivi-prep">⏱ ${texte}</p>`;
+    }
+
     function blocSuivi(cmd) {
       const etapes = ["nouvelle", "preparation", "prete", "servie"];
       const libelles = { nouvelle: "Reçue", preparation: "En préparation", prete: "Prête", servie: "Servie" };
@@ -148,6 +164,7 @@
         <div class="suivi-etapes">${etapes.map((e, i) => `
           <div class="etape ${i <= idx ? "fait" : ""}"><div class="rond">${i <= idx ? "✓" : i + 1}</div>${libelles[e]}</div>`).join("")}
         </div>
+        ${textePreparation(cmd)}
         <p style="color:var(--muted);margin:0">${cmd.type === "sur_place"
           ? `Table ${esc(cmd.table_numero)} · ${cmd.paiement_statut === "payee_comptoir" ? "Payée au comptoir, merci !" : "À régler au comptoir."}`
           : "Commande payée en ligne. Présentez votre numéro au comptoir."}</p>`}
@@ -267,10 +284,26 @@
       rendreModal();
     }
 
+    // Suggestion en rotation aléatoire : desserts, wings, tenders,
+    // frites cheddar, nuggets et boissons du vrai menu.
+    // Pas de boisson si un menu (boisson incluse) ou une boisson
+    // est déjà au panier ; jamais un produit déjà au panier ni en rupture.
     function articleSuggestion() {
       const toutes = (commerce.categories || []).flatMap((c) => c.items.map((i) => ({ cat: c, item: i })));
-      return toutes.find((x) => /canette|boisson|coca/i.test(x.item.name))
-        || toutes.find((x) => x.cat.id === "desserts-boissons") || null;
+      const estBoisson = (nom) => /canette|bouteille|boisson|coca|fanta|sprite|oasis|ice tea|eau/i.test(nom);
+      const menuAuPanier = panier.some((l) => (l.options || []).some((o) => /en menu/i.test(o)));
+      const boissonAuPanier = panier.some((l) => estBoisson(l.nom));
+      const nomsPanier = new Set(panier.map((l) => l.nom));
+      const pool = toutes.filter((x) => {
+        if (x.item.rupture || nomsPanier.has(x.item.name)) return false;
+        const sugg = /wings|tenders|nuggets|frites cheddar|tiramisu|tarte|milkshake/i.test(x.item.name)
+          || estBoisson(x.item.name);
+        if (!sugg) return false;
+        if (estBoisson(x.item.name) && (menuAuPanier || boissonAuPanier)) return false;
+        return true;
+      });
+      if (!pool.length) return null;
+      return pool[Math.floor(Math.random() * pool.length)];
     }
     function ouvrirSuggestion() {
       const s = articleSuggestion();
@@ -278,7 +311,7 @@
       const modal = ouvrirModal(`
         <button class="fermer" id="s-fermer" aria-label="Fermer">×</button>
         <h2>Et avec ça ?</h2>
-        <p style="color:var(--muted)">Une boisson fraîche pour accompagner votre commande ?</p>
+        <p style="color:var(--muted)">Un petit plus pour accompagner votre commande ?</p>
         <div class="choix" style="margin-top:18px">
           <img class="vignette" src="${esc(s.item.image || s.cat.image || "")}" alt="">
           <span class="grow"><span class="titre-choix">${esc(s.item.name)}</span>
@@ -442,6 +475,13 @@
       rendre();
     })();
 
-    return window.M2P.surCommandes(slug, (cs) => { commandes = cs; if (commerce) rendre(); });
+    const desabonner = window.M2P.surCommandes(slug, (cs) => { commandes = cs; if (commerce) rendre(); });
+    const minuteur = setInterval(() => {
+      const suivi = commandes.find((c) => c.id === suiviId);
+      if (commerce && suivi && suivi.statut === "preparation"
+        && !document.getElementById("modal-fond")
+        && !(document.activeElement && document.activeElement.id === "recherche")) rendre();
+    }, 30000);
+    return () => { desabonner(); clearInterval(minuteur); };
   };
 })();

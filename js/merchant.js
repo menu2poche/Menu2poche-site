@@ -33,6 +33,7 @@
       const j = window.M2P.today();
       return commandes.filter((c) => (c.created_at || "").slice(0, 10) === j);
     }
+    const metaPrep = (c) => (c.lignes || []).find((l) => l && l._meta === "preparation") || null;
     const estPayee = (c) => c.paiement_statut === "payee_en_ligne" || c.paiement_statut === "payee_comptoir";
     const terminee = (c) => (c.statut === "prete" || c.statut === "servie") && estPayee(c);
 
@@ -74,7 +75,8 @@
           <span style="color:var(--muted);font-weight:700">${heure(c.created_at)}${c.client_nom ? " · " + esc(c.client_nom) : ""}${c.type === "sur_place" ? " · Table " + esc(c.table_numero) : " · À emporter"}</span>
           <strong style="font-size:1.15rem">${eur(c.total_cents)}</strong>
         </div>
-        <ul>${(c.lignes || []).map((l) => `<li><strong>${l.qte} × ${esc(l.nom)}</strong>
+        ${metaPrep(c) && c.statut === "preparation" ? `<div class="prep-badge">⏱ Prête dans environ ${metaPrep(c).minutes} min (annoncé au client)</div>` : ""}
+        <ul>${(c.lignes || []).filter((l) => !l._meta).map((l) => `<li><strong>${l.qte} × ${esc(l.nom)}</strong>
           ${l.options && l.options.length ? `<br><span style="color:var(--muted)">${esc(l.options.join(" · "))}</span>` : ""}
           ${l.sauces && l.sauces.length ? `<br><span style="color:var(--muted)">Sauces : ${esc(l.sauces.join(", "))}</span>` : ""}
           ${l.sans && l.sans.length ? `<br>${l.sans.map((s) => `<span class="sans-rouge">SANS ${esc(s)}</span>`).join(" · ")}` : ""}
@@ -89,6 +91,45 @@
             ? `<button class="btn btn-rouge-ghost" data-statut="${c.id}|annulee">Annuler</button>` : ""}
         </div>
       </div>`;
+    }
+
+    function ouvrirTempsPreparation(c) {
+      const modal = ouvrirModal(`
+        <button class="fermer" id="tp-fermer" aria-label="Fermer">×</button>
+        <h2>Temps de préparation estimé</h2>
+        <p style="color:var(--muted);line-height:1.55">Commande ${esc(c.numero || "")} — dans combien de temps sera-t-elle prête ? Le client verra ce délai dans son suivi, pour savoir quand partir de chez lui.</p>
+        <div class="tp-grille">
+          ${[5,10,15,20,25,30,35,40,45,50,55,60].map((m) =>
+            `<button class="tp-case" data-minutes="${m}">${m} min</button>`).join("")}
+        </div>`);
+      modal.querySelector("#tp-fermer").addEventListener("click", fermerModal);
+      modal.querySelectorAll("[data-minutes]").forEach((b) =>
+        b.addEventListener("click", async () => {
+          const minutes = Number(b.dataset.minutes);
+          const lignes = (c.lignes || []).filter((l) => !l._meta);
+          lignes.push({ _meta: "preparation", minutes, debut: new Date().toISOString() });
+          fermerModal();
+          await window.M2P.majCommande(c.id, { statut: "preparation", lignes });
+          commandes = await window.M2P.listerCommandes(slug);
+          toast(`Préparation lancée : prête dans environ ${minutes} minutes.`);
+          rendre();
+        }));
+    }
+
+    function rendreProduits() {
+      const cats = commerce.categories || [];
+      if (!cats.length) return `<div class="vide"><p>Aucun produit chargé.</p></div>`;
+      return cats.map((cat) => `
+        <h2 class="cat-titre">${esc(cat.label)}</h2>
+        <div class="prod-liste">${cat.items.map((i) => `
+          <div class="prod-ligne ${i.rupture ? "en-rupture" : ""}">
+            <img src="${esc(i.image || cat.image || "")}" alt="" loading="lazy">
+            <div class="prod-infos"><strong>${esc(i.name)}</strong>
+              <span>${eur(i.priceCents)}${i.rupture ? ` · <span class="prod-rupture-txt">En rupture</span>` : ""}</span></div>
+            <button class="btn ${i.rupture ? "btn-vert" : "btn-rouge-ghost"}" data-rupture="${esc(i.id)}" style="padding:10px 16px">
+              ${i.rupture ? "Remettre en stock" : "Mettre en rupture"}</button>
+          </div>`).join("")}
+        </div>`).join("");
     }
 
     function rendre() {
@@ -122,8 +163,10 @@
         <div class="onglets">
           <button class="onglet ${onglet === "file" ? "sel" : ""}" data-onglet="file">Commandes en cours (${file.length})</button>
           <button class="onglet ${onglet === "historique" ? "sel" : ""}" data-onglet="historique">Toutes les commandes de la journée</button>
+          <button class="onglet ${onglet === "produits" ? "sel" : ""}" data-onglet="produits">Produits${(commerce.ruptures || []).length ? ` (${commerce.ruptures.length} en rupture)` : ""}</button>
         </div>
-        ${onglet === "file" ? (file.length ? file.map(carteCommande).join("")
+        ${onglet === "produits" ? rendreProduits()
+        : onglet === "file" ? (file.length ? file.map(carteCommande).join("")
           : `<div class="vide"><p style="font-size:2.4rem;margin:0">🍽️</p><p>Aucune commande en cours.<br>Les nouvelles commandes apparaîtront ici automatiquement${sonActif ? ", avec l'alerte sonore" : ""}.</p></div>`)
         : `
           <h2 class="cat-titre">Payées en ligne — ${eur(somme(enLigne))}</h2>
@@ -154,8 +197,25 @@
       });
       app.querySelectorAll("[data-onglet]").forEach((b) =>
         b.addEventListener("click", () => { onglet = b.dataset.onglet; rendre(); }));
+      app.querySelectorAll("[data-rupture]").forEach((b) => b.addEventListener("click", async () => {
+        const id = b.dataset.rupture;
+        const ruptures = new Set(commerce.ruptures || []);
+        if (ruptures.has(id)) ruptures.delete(id); else ruptures.add(id);
+        const liste = [...ruptures];
+        const infos = (commerce.infos || "") + (liste.length ? ` [[RUPTURES:${liste.join(",")}]]` : "");
+        try {
+          await window.M2P.majCommerce(slug, { infos });
+          commerce = await window.M2P.commerceParSlug(slug);
+          toast(ruptures.has(id) ? "Produit mis en rupture : il apparaît grisé côté client." : "Produit remis en stock.");
+        } catch (e) { toast("Échec de la mise à jour : " + (e.message || e)); }
+        rendre();
+      }));
       app.querySelectorAll("[data-statut]").forEach((b) => b.addEventListener("click", async () => {
         const [id, statut] = b.dataset.statut.split("|");
+        if (statut === "preparation") {
+          const c = commandes.find((x) => x.id === id);
+          if (c) return ouvrirTempsPreparation(c);
+        }
         if (statut === "annulee" && !confirm("Annuler cette commande ?")) return;
         await window.M2P.majCommande(id, { statut });
         commandes = await window.M2P.listerCommandes(slug);
