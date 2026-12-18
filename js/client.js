@@ -74,7 +74,7 @@
             <span aria-hidden="true">⌕</span>
             <input id="recherche" type="search" placeholder="Rechercher un plat, un ingrédient…" value="${esc(recherche)}" aria-label="Rechercher un plat">
           </div>
-          ${suivi ? `<button class="f716-suivi-bandeau" id="voir-suivi"><span class="point"></span><span>Commande ${esc(suivi.numero || "")} : ${{nouvelle:"Reçue",preparation:"En préparation",prete:"Prête à récupérer",servie:"Servie",annulee:"Annulée"}[suivi.statut] || esc(suivi.statut)} — suivre</span></button>` : ""}
+          ${suivi ? `<button class="f716-suivi-bandeau" id="voir-suivi"><span class="point"></span><span>Commande ${esc(suivi.numero || "")} : ${{nouvelle:"Envoyée en cuisine",preparation:"En préparation",prete:"Prête à récupérer",servie:"Prête à récupérer",annulee:"Annulée"}[suivi.statut] || esc(suivi.statut)}<br>Cliquez ici pour suivre votre commande</span></button>` : ""}
         </div>
       </div>`;
 
@@ -152,9 +152,9 @@
     }
 
     function blocSuivi(cmd) {
-      const etapes = ["nouvelle", "preparation", "prete", "servie"];
-      const libelles = { nouvelle: "Reçue", preparation: "En préparation", prete: "Prête", servie: "Servie" };
-      const idx = etapes.indexOf(cmd.statut);
+      const etapes = ["nouvelle", "preparation", "prete"];
+      const libelles = { nouvelle: "Envoyée en cuisine", preparation: "En préparation", prete: "Prête" };
+      const idx = cmd.statut === "servie" ? 2 : etapes.indexOf(cmd.statut);
       return `<div class="carte" style="margin-top:22px;border-color:var(--orange)">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
           <h3 style="margin:0">Commande ${esc(cmd.numero || "")} — ${eur(cmd.total_cents)}</h3>
