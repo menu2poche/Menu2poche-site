@@ -198,7 +198,7 @@
       commandes = cs;
       idsConnus = new Set(cs.map((c) => c.id));
       if (nouvelles.length && connecte()) bip();
-      if (commerce) rendre();
+      if (commerce && connecte()) rendre();
     });
   };
 })();
