@@ -11,7 +11,7 @@
     let audioCtx = null;
 
     const cleSession = "m2p_commercant_" + slug;
-    const connecte = () => sessionStorage.getItem(cleSession) === "1";
+    const connecte = () => localStorage.getItem(cleSession) === "1";
 
     function bip() {
       if (!sonActif) return;
@@ -53,9 +53,9 @@
       </div>`;
       app.querySelector("#form-code").addEventListener("submit", (e) => {
         e.preventDefault();
-        const code = app.querySelector("#code").value.trim();
+        const code = app.querySelector("#code").value.replace(/\D/g, "");
         if (commerce && code === String(commerce.code_commercant)) {
-          sessionStorage.setItem(cleSession, "1");
+          localStorage.setItem(cleSession, "1");
           rendre();
         } else rendreCode("Code incorrect, réessayez.");
       });
@@ -193,7 +193,7 @@
         rendre();
       });
       app.querySelector("#bouton-sortir").addEventListener("click", () => {
-        sessionStorage.removeItem(cleSession); rendre();
+        localStorage.removeItem(cleSession); rendre();
       });
       app.querySelectorAll("[data-onglet]").forEach((b) =>
         b.addEventListener("click", () => { onglet = b.dataset.onglet; rendre(); }));
