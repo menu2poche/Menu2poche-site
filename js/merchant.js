@@ -2,6 +2,7 @@
 // en direct, alerte sonore, file active, historique de la journée.
 (function () {
   window.VueCommercant = function (app, slug) {
+    if (slug === "food-716") document.body.classList.add("f716");
     let commerce = null;
     let commandes = [];
     let onglet = "file";

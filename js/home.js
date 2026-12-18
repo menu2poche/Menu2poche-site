@@ -210,8 +210,8 @@
             }).join("")}
             <div class="ligne total"><span>Total création + options</span><span class="o">${eur(t.creation)}${t.surDevis ? " + sur devis" : ""}</span></div>
             <div class="ligne"><span>Abonnement mensuel, sans engagement</span><span class="o">${eur(t.abo)}/mois</span></div>
-            <div class="ligne"><span>Acompte à la commande</span><span>50,00 €</span></div>
-            <div class="ligne"><span>Reste à la mise en ligne</span><span>${eur(Math.max(0, t.creation - 5000))}</span></div>
+            <div class="ligne"><span>Acompte à la signature (50 % du prix de création)</span><span>${eur(t.f.creation / 2)}</span></div>
+            <div class="ligne"><span>Reste à la mise en ligne</span><span>${eur(Math.max(0, t.creation - t.f.creation / 2))}</span></div>
             ${etat.formule === "paiement" ? `<div class="ligne" style="font-size:.9rem"><span>* Frais de paiement : 2,75 % + 0,25 € par commande payée en ligne (commission Menu2Poche 1,25 % + frais Stripe 1,5 % + 0,25 €). Aucun frais au comptoir.</span></div>` : ""}
           </div>
           <div id="devis-erreur"></div>

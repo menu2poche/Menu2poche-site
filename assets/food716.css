@@ -1,0 +1,77 @@
+/* Food 716 — alignement visuel sur la démo / le chevalet validé :
+   noir profond, orange vif, blanc, touches rouges. Scopé body.f716
+   pour ne pas toucher accueil, admin ni Garage Vollmer. */
+body.f716{background:#050505;color:#fff}
+body.f716 .topbar{background:rgba(5,5,5,.96);border-bottom:1px solid #262626;backdrop-filter:blur(10px)}
+body.f716 .topbar h1{font-style:italic;text-transform:uppercase;letter-spacing:.01em;font-size:1.45rem}
+body.f716 .topbar h1 .o{color:#ff5a00}
+body.f716 .topbar .infos{color:#d4d4d8}
+body.f716 .hero-commerce{height:340px;background:#000}
+body.f716 .hero-commerce img{opacity:.92;object-position:center 42%}
+body.f716 .hero-commerce::before{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(100deg,rgba(0,0,0,.94) 8%,rgba(0,0,0,.55) 52%,rgba(0,0,0,.08) 82%),linear-gradient(transparent 45%,rgba(0,0,0,.92))}
+body.f716 .hero-commerce::after{content:"";position:absolute;z-index:1;right:-18%;top:-55%;width:62%;height:130%;border-radius:50%;background:linear-gradient(135deg,#ff7a00,#ff3d00);transform:rotate(18deg);opacity:.9}
+body.f716 .hero-commerce .sur{z-index:2;background:none;padding:26px 20px}
+body.f716 .hero-commerce .chip{background:#ff5a00;color:#fff}
+body.f716 .f716-hero-titre{font-style:italic;text-transform:uppercase;line-height:.98;margin:12px 0 8px;font-size:clamp(2rem,7vw,3.4rem);font-weight:800;max-width:640px}
+body.f716 .f716-hero-titre .o{color:#ff5a00}
+body.f716 .f716-hero-sous{color:#f4f4f5;font-weight:700;line-height:1.5;max-width:620px}
+body.f716 .f716-badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+body.f716 .f716-badges span{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);color:#fff;font-weight:800;font-size:.82rem;padding:7px 12px;border-radius:999px}
+body.f716 .recherche{background:#141414;border-color:#2b2b2b;color:#fff}
+body.f716 .recherche::placeholder{color:#a1a1aa}
+body.f716 .cats{position:sticky;top:65px;z-index:40;background:rgba(5,5,5,.96);padding:14px 2px;margin:0 -2px}
+body.f716 .cat-btn{background:#171717;border-color:#2e2e2e;color:#fff}
+body.f716 .cat-btn.sel{background:#ff5a00;border-color:#ff5a00;color:#fff;box-shadow:0 8px 24px rgba(255,90,0,.35)}
+body.f716 h2.cat-titre{font-style:italic;text-transform:uppercase;font-size:1.65rem;margin-top:38px}
+body.f716 h2.cat-titre::after{content:"";display:block;width:64px;height:5px;border-radius:99px;background:linear-gradient(90deg,#ff5a00,#dc2626);margin-top:7px}
+body.f716 p.cat-note{color:#d4d4d8;margin-top:10px}
+body.f716 .article{background:#141414;border-color:#262626;color:#fff;border-radius:20px;box-shadow:0 14px 34px rgba(0,0,0,.35);transition:transform .15s,border-color .15s}
+body.f716 .article:hover{transform:translateY(-3px);border-color:#ff5a00}
+body.f716 .article img{height:190px}
+body.f716 .article p{color:#c9c9cf}
+body.f716 .article .prix{color:#ff6a00;font-size:1.22rem}
+body.f716 .article .badge-art{background:#dc2626}
+body.f716 .f716-plus{float:right;width:38px;height:38px;border-radius:50%;background:#ff5a00;color:#fff;display:flex;align-items:center;justify-content:center;font-size:1.45rem;font-weight:800;line-height:1;box-shadow:0 8px 20px rgba(255,90,0,.4)}
+body.f716 .barre-panier{background:linear-gradient(90deg,#ff5a00,#ff3d00);box-shadow:0 16px 38px rgba(255,70,0,.45)}
+body.f716 .carte{background:#141414;border-color:#2b2b2b;color:#fff}
+body.f716 .carte p{color:#d4d4d8}
+body.f716 .vide{color:#d4d4d8}
+body.f716 .modal{background:#111;color:#fff}
+body.f716 .modal p{color:#d4d4d8!important}
+body.f716 .modal .fermer{background:#ff5a00}
+body.f716 .pastille{background:#1b1b1b;border-color:#333;color:#fff}
+body.f716 .pastille.sel{background:#ff5a00;border-color:#ff5a00}
+body.f716 .pastille.sans.sel{background:#dc2626;border-color:#dc2626}
+body.f716 .groupe .aide{color:#bdbdc4}
+body.f716 label.champ input{background:#1b1b1b;border-color:#333;color:#fff}
+body.f716 .ligne-panier{border-color:#2b2b2b}
+body.f716 .ligne-panier .details{color:#c9c9cf}
+body.f716 .suggestion{background:#1d1208;border-color:#ff5a00}
+body.f716 .btn-ghost{border-color:#3a3a3a;color:#fff}
+body.f716 .btn-noir{background:#fff;color:#000}
+body.f716 .qte{border-color:#333}body.f716 .qte button{background:#262626;color:#fff}
+body.f716 .etape{color:#bdbdc4}body.f716 .etape.fait{color:#fff}
+body.f716 .etape .rond{background:#1b1b1b;border-color:#333}
+body.f716 .etape.fait .rond{background:#ff5a00;border-color:#ff5a00}
+body.f716 .suivi-etapes::before{background:#333}
+/* Commerçant */
+body.f716 .compteur{background:#171717;border:1px solid #2b2b2b}
+body.f716 .compteur.orange{background:linear-gradient(135deg,#ff6a00,#ff3d00);border-color:transparent}
+body.f716 .onglet{background:#171717;border-color:#2e2e2e;color:#fff}
+body.f716 .onglet.sel{background:#ff5a00;border-color:#ff5a00}
+body.f716 .commande{background:#141414;border-color:#2b2b2b;color:#fff}
+body.f716 .commande.nouvelle{border-color:#ff5a00;box-shadow:0 12px 34px rgba(255,90,0,.25)}
+body.f716 .commande ul span{color:#c9c9cf!important}
+body.f716 .btn-rouge-ghost{background:#1b1b1b}
+body.f716 .ecran-code{color:#fff}
+body.f716 .code-input{background:#171717;border-color:#333;color:#fff}
+body.f716 .recap{background:#171717;border:1px solid #2b2b2b}
+@media(max-width:560px){
+ body.f716 .hero-commerce{height:300px}
+ body.f716 .articles{grid-template-columns:1fr}
+ body.f716 .article{display:grid;grid-template-columns:128px 1fr;min-height:132px}
+ body.f716 .article img{height:100%;min-height:132px}
+ body.f716 .article .corps{padding:14px}
+ body.f716 .article p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+ body.f716 .cats{top:63px}
+}

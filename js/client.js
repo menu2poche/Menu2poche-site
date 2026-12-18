@@ -2,6 +2,7 @@
 // commande payée en ligne (démo) ou à table, suivi en direct.
 (function () {
   window.VueClient = function (app, slug) {
+    if (slug === "food-716") document.body.classList.add("f716");
     let commerce = null;
     let panier = JSON.parse(localStorage.getItem("m2p_panier_" + slug) || "[]");
     let catSel = "tout";
@@ -36,9 +37,10 @@
       </div></div>
       <div class="hero-commerce"><img src="${esc(commerce.hero)}" alt="${esc(commerce.nom)}">
         <div class="sur"><div class="wrap" style="padding:0">
-          <span class="chip">Commande en ligne et à table</span>
-          <h2 style="margin:10px 0 4px;font-size:1.9rem;font-weight:800">Bienvenue chez ${esc(commerce.nom)}</h2>
-          <div>${esc(commerce.ville || "")}${commerce.telephone ? " · " + esc(commerce.telephone) : ""}</div>
+          <span class="chip">Nouveau ! Commande en ligne et à table</span>
+          <h2 class="f716-hero-titre">Commandez en ligne chez <span class="o">${esc(commerce.nom)}</span></h2>
+          <div class="f716-hero-sous">${esc(commerce.infos || "")}</div>
+          <div class="f716-badges"><span>${esc(commerce.ville || "")}</span>${commerce.telephone ? `<span>${esc(commerce.telephone)}</span>` : ""}<span>Sans application</span><span>À emporter ou sur place</span></div>
         </div></div>
       </div>
       <div class="wrap" style="padding-bottom:120px">
@@ -59,7 +61,7 @@
                 ${i.badge ? `<span class="badge-art">${esc(i.badge)}</span>` : ""}
                 <h3>${esc(i.name)}</h3>
                 <p>${esc(i.desc || (i.ingredients || []).slice(0, 5).join(", "))}</p>
-                <span class="prix">${eur(i.priceCents)}${i.priceNote ? ` <small style="color:var(--muted)">${esc(i.priceNote)}</small>` : ""}</span>
+                <span class="f716-plus" aria-hidden="true">+</span><span class="prix">${eur(i.priceCents)}${i.priceNote ? ` <small style="color:var(--muted)">${esc(i.priceNote)}</small>` : ""}</span>
               </span>
             </button>`).join("")}
           </div>`).join("")

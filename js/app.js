@@ -32,6 +32,7 @@
   function router() {
     if (desabonnement) { try { desabonnement(); } catch {} desabonnement = null; }
     fermerModal();
+    document.body.classList.remove("f716");
     const path = location.pathname.replace(/\/+$/, "") || "/";
     const seg = path.split("/").filter(Boolean).map(decodeURIComponent);
     window.scrollTo(0, 0);
