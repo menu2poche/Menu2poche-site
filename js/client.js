@@ -5,7 +5,7 @@
     if (slug === "food-716") document.body.classList.add("f716");
     let commerce = null;
     let panier = JSON.parse(localStorage.getItem("m2p_panier_" + slug) || "[]");
-    let catSel = "tout";
+    let catSel = slug === "food-716" ? null : "tout";
     let recherche = "";
     let suiviId = localStorage.getItem("m2p_suivi_" + slug) || null;
     let commandes = [];
@@ -21,15 +21,65 @@
       if (!commerce) return;
       const cats = commerce.categories || [];
       const q = recherche.trim().toLowerCase();
-      const visibles = cats
-        .filter((c) => catSel === "tout" || c.id === catSel)
-        .map((c) => ({ ...c, items: c.items.filter((i) =>
-          !q || i.name.toLowerCase().includes(q) || (i.desc || "").toLowerCase().includes(q)) }))
-        .filter((c) => c.items.length);
       const suivi = commandes.find((c) => c.id === suiviId);
+      const est716 = slug === "food-716";
+
+      const carteArticle = (c, i) => `
+            <button class="article" data-article="${esc(c.id)}|${esc(i.id)}">
+              <img src="${esc(i.image || c.image || "")}" alt="${esc(i.name)}" loading="lazy">
+              <span class="corps" style="display:block">
+                ${i.badge ? `<span class="badge-art">${esc(i.badge)}</span>` : ""}
+                <h3>${esc(i.name)}</h3>
+                <p>${esc(i.desc || (i.ingredients || []).slice(0, 5).join(", "))}</p>
+                <span class="f716-plus" aria-hidden="true">+</span><span class="prix">${eur(i.priceCents)}${i.priceNote ? ` <small style="color:var(--muted)">${esc(i.priceNote)}</small>` : ""}</span>
+              </span>
+            </button>`;
+
+      let corps = "";
+      if (est716 && !q && !catSel) {
+        corps = `<div class="f716-grille-cats">
+          ${cats.map((c) => `
+          <button class="f716-carte-cat" data-cat="${esc(c.id)}" aria-label="${esc(c.label)}">
+            <img src="${esc(c.image || (c.items[0] && c.items[0].image) || "")}" alt="" loading="lazy">
+            <span>${esc(c.label)}</span>
+          </button>`).join("")}
+        </div>`;
+      } else {
+        const visibles = cats
+          .filter((c) => q || catSel === "tout" || c.id === catSel)
+          .map((c) => ({ ...c, items: c.items.filter((i) =>
+            !q || i.name.toLowerCase().includes(q) || (i.desc || "").toLowerCase().includes(q)) }))
+          .filter((c) => c.items.length);
+        corps = `
+        ${est716 ? `<button class="f716-retour" id="retour-cats">← Toutes les catégories</button>` : `
+        <div class="cats">
+          <button class="cat-btn ${catSel === "tout" ? "sel" : ""}" data-cat="tout">Tout</button>
+          ${cats.map((c) => `<button class="cat-btn ${catSel === c.id ? "sel" : ""}" data-cat="${esc(c.id)}">${esc(c.label)}</button>`).join("")}
+        </div>`}
+        ${visibles.length ? visibles.map((c) => `
+          <h2 class="cat-titre">${esc(c.label)}</h2>
+          ${c.note ? `<p class="cat-note">${esc(c.note)}</p>` : ""}
+          <div class="articles">${c.items.map((i) => carteArticle(c, i)).join("")}</div>`).join("")
+        : `<div class="vide"><p>Aucun plat ne correspond à votre recherche.</p></div>`}`;
+      }
+
+      const hero716 = `
+      <div class="f716-hero">
+        <img src="${esc(commerce.hero || "/assets/food716/hero.jpg")}" alt="">
+        <div class="f716-hero-contenu">
+          <h1 class="f716-titre">FOOD <span>716</span></h1>
+          <p class="f716-presentation">Burgers, tacos, sandwichs, pizzas et paninis faits maison à Belfort. Composez votre plat, choisissez vos sauces, puis payez en ligne — ou, si vous êtes sur place, commandez à table avec votre numéro de table et réglez au comptoir.</p>
+          <div class="f716-recherche">
+            <span aria-hidden="true">⌕</span>
+            <input id="recherche" type="search" placeholder="Rechercher un plat, un ingrédient…" value="${esc(recherche)}" aria-label="Rechercher un plat">
+          </div>
+          ${suivi ? `<button class="f716-suivi-bandeau" id="voir-suivi"><span class="point"></span><span>Commande ${esc(suivi.numero || "")} : ${{nouvelle:"Reçue",preparation:"En préparation",prete:"Prête à récupérer",servie:"Servie",annulee:"Annulée"}[suivi.statut] || esc(suivi.statut)} — suivre</span></button>` : ""}
+        </div>
+      </div>`;
 
       app.innerHTML = `
       ${bandeauDemo()}
+      ${est716 ? hero716 : `
       <div class="topbar"><div class="wrap">
         <div><h1>${esc(commerce.nom).replace(/(\d+)$/, ' <span class="o">$1</span>')}</h1>
         <div class="infos">${esc(commerce.infos || "")}</div></div>
@@ -40,32 +90,13 @@
           <span class="chip">Nouveau ! Commande en ligne et à table</span>
           <h2 class="f716-hero-titre">Commandez en ligne chez <span class="o">${esc(commerce.nom)}</span></h2>
           <div class="f716-hero-sous">${esc(commerce.infos || "")}</div>
-          <div class="f716-badges"><span>${esc(commerce.ville || "")}</span>${commerce.telephone ? `<span>${esc(commerce.telephone)}</span>` : ""}<span>Sans application</span><span>À emporter ou sur place</span></div>
         </div></div>
-      </div>
-      <div class="wrap" style="padding-bottom:120px">
-        ${suivi ? blocSuivi(suivi) : ""}
-        <input class="recherche" id="recherche" type="search" placeholder="Rechercher un plat, un burger, une pizza…" value="${esc(recherche)}">
-        <div class="cats">
-          <button class="cat-btn ${catSel === "tout" ? "sel" : ""}" data-cat="tout">Tout</button>
-          ${cats.map((c) => `<button class="cat-btn ${catSel === c.id ? "sel" : ""}" data-cat="${esc(c.id)}">${esc(c.label)}</button>`).join("")}
-        </div>
-        ${visibles.length ? visibles.map((c) => `
-          <h2 class="cat-titre">${esc(c.label)}</h2>
-          ${c.note ? `<p class="cat-note">${esc(c.note)}</p>` : ""}
-          <div class="articles">
-            ${c.items.map((i) => `
-            <button class="article" data-article="${esc(c.id)}|${esc(i.id)}">
-              <img src="${esc(i.image || c.image || "")}" alt="${esc(i.name)}" loading="lazy">
-              <span class="corps" style="display:block">
-                ${i.badge ? `<span class="badge-art">${esc(i.badge)}</span>` : ""}
-                <h3>${esc(i.name)}</h3>
-                <p>${esc(i.desc || (i.ingredients || []).slice(0, 5).join(", "))}</p>
-                <span class="f716-plus" aria-hidden="true">+</span><span class="prix">${eur(i.priceCents)}${i.priceNote ? ` <small style="color:var(--muted)">${esc(i.priceNote)}</small>` : ""}</span>
-              </span>
-            </button>`).join("")}
-          </div>`).join("")
-        : `<div class="vide"><p>Aucun plat ne correspond à votre recherche.</p></div>`}
+      </div>`}
+      <div class="wrap ${est716 ? "f716-wrap" : ""}" style="padding-bottom:120px">
+        ${!est716 && suivi ? blocSuivi(suivi) : ""}
+        ${est716 && catSel && suivi ? blocSuivi(suivi) : ""}
+        ${!est716 ? `<input class="recherche" id="recherche" type="search" placeholder="Rechercher un plat, un burger, une pizza…" value="${esc(recherche)}">` : ""}
+        ${corps}
         <p style="color:var(--muted);text-align:center;margin-top:44px;font-size:.9rem">
           Menu digital créé par <a href="/" style="font-weight:800;color:var(--orange)">Menu2Poche</a> · Prix et allergènes validés par le commerçant.</p>
       </div>
@@ -73,15 +104,22 @@
         <span>Voir mon panier · ${nbArticles()} article${nbArticles() > 1 ? "s" : ""}</span><span>${eur(totalPanier())}</span></button>` : ""}`;
 
       const champ = app.querySelector("#recherche");
-      champ.addEventListener("input", () => {
+      if (champ) champ.addEventListener("input", () => {
         recherche = champ.value;
         const pos = champ.selectionStart;
         rendre();
         const c2 = app.querySelector("#recherche");
-        c2.focus(); c2.setSelectionRange(pos, pos);
+        c2.focus(); try { c2.setSelectionRange(pos, pos); } catch {}
       });
       app.querySelectorAll("[data-cat]").forEach((b) =>
-        b.addEventListener("click", () => { catSel = b.dataset.cat; rendre(); }));
+        b.addEventListener("click", () => { catSel = b.dataset.cat; rendre(); window.scrollTo({top:0}); }));
+      const retour = app.querySelector("#retour-cats");
+      if (retour) retour.addEventListener("click", () => { catSel = null; recherche = ""; rendre(); window.scrollTo({top:0}); });
+      const voirSuivi = app.querySelector("#voir-suivi");
+      if (voirSuivi) voirSuivi.addEventListener("click", () => {
+        if (!catSel) catSel = cats[0] && cats[0].id;
+        rendre();
+      });
       app.querySelectorAll("[data-article]").forEach((b) =>
         b.addEventListener("click", () => {
           const [catId, itemId] = b.dataset.article.split("|");
