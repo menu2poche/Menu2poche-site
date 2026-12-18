@@ -85,7 +85,7 @@ body.f716 .f716-hero::after{content:"";position:absolute;inset:0;background:line
 body.f716 .f716-hero-contenu{position:relative;z-index:2;max-width:1120px;margin:0 auto;padding:18px 16px 26px}
 body.f716 .f716-titre{margin:0;font-size:clamp(3.4rem,15.5vw,7.5rem);line-height:.92;font-weight:900;font-style:italic;letter-spacing:-.02em;color:#fff;text-transform:uppercase;text-shadow:0 4px 24px rgba(0,0,0,.45);white-space:nowrap}
 body.f716 .f716-titre span{color:#ff5a00}
-body.f716 .f716-presentation{margin:18px 0 0;max-width:760px;color:#fff;font-size:clamp(1.08rem,4.6vw,1.55rem);line-height:1.42;font-weight:600;text-shadow:0 2px 14px rgba(0,0,0,.75)}
+body.f716 .f716-presentation{margin:18px 0 0;max-width:760px;color:#fff;font-size:clamp(1.08rem,4.6vw,1.55rem);line-height:1.42;font-weight:600;text-shadow:0 2px 14px rgba(0,0,0,.75);background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.38);border-radius:18px;padding:16px 18px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);box-shadow:0 10px 30px rgba(0,0,0,.35)}
 body.f716 .f716-recherche{margin-top:26px;display:flex;align-items:center;gap:12px;background:rgba(24,19,13,.96);border:1px solid rgba(255,255,255,.08);border-radius:22px;padding:0 20px;height:68px;box-shadow:0 18px 40px rgba(0,0,0,.45)}
 body.f716 .f716-recherche span{font-size:2rem;line-height:1;color:#cbb79d;transform:rotate(-18deg)}
 body.f716 .f716-recherche input{flex:1;min-width:0;background:none;border:0;outline:0;color:#fff;font:inherit;font-size:1.08rem;font-weight:600}
