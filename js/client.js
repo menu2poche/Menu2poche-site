@@ -192,7 +192,7 @@
         </div>
         ${cmd.statut === "annulee" ? `<div class="erreur">Cette commande a été annulée. Merci de voir avec le comptoir.</div>` : `
         <div class="suivi-etapes">${etapes.map((e, i) => `
-          <div class="etape ${i <= idx ? "fait" : ""}"><div class="rond">${i <= idx ? "✓" : i + 1}</div>${libelles[e]}</div>`).join("")}
+          <div class="etape ${i <= idx ? "fait" : ""}"><div class="rond">${i <= idx ? "✓" : i + 1}</div><span class="etape-libelle">${libelles[e]}</span></div>`).join("")}
         </div>
         ${textePreparation(cmd)}
         <p style="color:var(--muted);margin:0">${liv
