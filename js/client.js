@@ -15,7 +15,7 @@
 
     const sauverPanier = () => localStorage.setItem("m2p_panier_" + slug, JSON.stringify(panier));
     const totalBrut = () => panier.reduce((n, l) => n + l.prix_cents * l.qte, 0);
-    // Fidélité Food 716 B : 10 € d'achat = 1 point, 10 points = 1 € offert.
+    // Fidélité Food 716 B : 10 € d'achat = 1 point, 1 point = 1 € offert (10 %).
     // Identifiant = numéro de téléphone, sans compte. Solde calculé depuis
     // les commandes du commerce (meta "fidelite" dans lignes), partagé Supabase.
     let fideliteTel = localStorage.getItem("m2p_fidelite_tel_" + slug) || "";
@@ -31,7 +31,7 @@
             ? s + (m.points_gagnes || 0) - (m.points_utilises || 0) : s; }, 0);
     }
     const tranchesPoints = () => slug === "food-716-b" && fideliteUtiliser
-      ? Math.min(Math.floor(soldePoints(fideliteTel) / 10), Math.floor(totalBrut() / 100)) : 0;
+      ? Math.min(soldePoints(fideliteTel), Math.floor(totalBrut() / 100)) : 0;
     const reductionPoints = () => tranchesPoints() * 100;
     const totalPanier = () => Math.max(0, totalBrut() - reductionPoints());
     const fraisLivraison = () => totalBrut() >= 2500 ? 0 : 390;
@@ -118,8 +118,8 @@
         ${est716 && catSel && suivi ? blocSuivi(suivi) : ""}
         ${!est716 ? `<input class="recherche" id="recherche" type="search" placeholder="Rechercher un plat, un burger, une pizza…" value="${esc(recherche)}">` : ""}
         ${slug === "food-716-b" ? `<div class="f716-infos-b">${normTel(fideliteTel).length >= 8
-          ? `<span style="font-size:1.25rem;font-weight:900;color:#fff">⭐ Vous avez ${soldePoints(fideliteTel)} point${soldePoints(fideliteTel) > 1 ? "s" : ""}</span><br>10 points = 1 € offert, à utiliser dans votre panier.`
-          : `⭐ Gagnez des points à chaque commande : 10 € d'achat = 1 point · 10 points = 1 € offert, avec votre numéro de téléphone, sans compte.`}<br>🛵 Livraison 3,90 € · <strong>offerte dès 25 € d'achat</strong></div>` : ""}
+          ? `<span style="font-size:1.25rem;font-weight:900;color:#fff">⭐ Vous avez ${soldePoints(fideliteTel)} point${soldePoints(fideliteTel) > 1 ? "s" : ""}</span><br>1 point = 1 € offert, à utiliser dans votre panier.`
+          : `⭐ Gagnez des points à chaque commande : 10 € d'achat = 1 point · 1 point = 1 € offert, avec votre numéro de téléphone, sans compte.`}<br>🛵 Livraison 3,90 € · <strong>offerte dès 25 € d'achat</strong></div>` : ""}
         ${corps}
         <p style="color:var(--muted);text-align:center;margin-top:44px;font-size:.9rem">
           Menu digital créé par <a href="/" style="font-weight:800;color:var(--orange)">Menu2Poche</a> · Prix et allergènes validés par le commerçant.</p>
@@ -387,19 +387,19 @@
             <button class="btn btn-orange" id="p-suggestion" style="padding:10px 18px">Ajouter</button>
           </div></div>` : ""}
         ${reductionPoints() ? `<div style="display:flex;justify-content:space-between;margin:14px 0 0;color:var(--orange);font-weight:800">
-          <span>⭐ Points utilisés (${tranchesPoints() * 10} points)</span><span>−${eur(reductionPoints())}</span></div>` : ""}
+          <span>⭐ Points utilisés (${tranchesPoints()} point${tranchesPoints() > 1 ? "s" : ""})</span><span>−${eur(reductionPoints())}</span></div>` : ""}
         <div style="display:flex;justify-content:space-between;font-size:1.2rem;font-weight:800;margin:18px 0">
           <span>Total</span><span>${eur(totalPanier())}</span></div>
         <label class="champ">Votre prénom (optionnel)<input id="p-nom" autocomplete="name" placeholder="Pour vous appeler quand c'est prêt"></label>
         ${slug === "food-716-b" ? `
         <div style="border:2px solid var(--orange);border-radius:14px;padding:14px 16px;margin-bottom:16px">
           <h3 style="margin:0 0 6px">⭐ Points de fidélité</h3>
-          <p style="color:var(--muted);margin:0 0 12px">10 € d'achat = 1 point · 10 points = 1 € offert. Sans compte : votre numéro de téléphone suffit.</p>
+          <p style="color:var(--muted);margin:0 0 12px">10 € d'achat = 1 point · 1 point = 1 € offert. Sans compte : votre numéro de téléphone suffit.</p>
           <label class="champ">Votre téléphone<input id="fid-tel" type="tel" autocomplete="tel" placeholder="06 12 34 56 78" value="${esc(fideliteTel)}"></label>
           <div id="fid-solde" style="font-weight:800;margin-bottom:8px">${fideliteTel ? `Vous avez ${soldePoints(fideliteTel)} point${soldePoints(fideliteTel) > 1 ? "s" : ""}.` : ""}</div>
           <label style="display:flex;gap:10px;align-items:center;font-weight:700;cursor:pointer">
             <input type="checkbox" id="fid-utiliser" ${fideliteUtiliser ? "checked" : ""} style="width:22px;height:22px">
-            Utiliser mes points en réduction (par tranches de 10 points = 1 €)
+            Utiliser mes points en réduction (1 point = 1 €)
           </label>
           <p style="color:var(--muted);margin:10px 0 0">Cette commande vous fera gagner ${Math.floor(totalPanier() / 1000)} point${Math.floor(totalPanier() / 1000) > 1 ? "s" : ""} après paiement.</p>
         </div>` : ""}
@@ -531,7 +531,7 @@
       if (slug === "food-716-b" && reste.paiement_statut === "payee_en_ligne" && normTel(telFid).length >= 8) {
         pointsGagnes = Math.floor(totalPanier() / 1000);
         lignes.push({ _meta: "fidelite", telephone: telFid, points_gagnes: pointsGagnes,
-          points_utilises: tranchesPoints() * 10, reduction_cents: reductionPoints() });
+          points_utilises: tranchesPoints(), reduction_cents: reductionPoints() });
       }
       try {
         const cmd = await window.M2P.creerCommande({
