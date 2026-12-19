@@ -28,6 +28,10 @@
       .map((id) => commandes.find((c) => c.id === id)).filter(Boolean);
     let commandes = [];
     let suggestionVue = false;
+    // Carte GPS du livreur (Leaflet + OpenStreetMap, chargé à la demande).
+    let carteSuivi = null; // { cmdId, el, map, marqueurLivreur, marqueurClient, coordsClient }
+    let leafletPromise = null;
+    const geocodages = {}; // adresse -> {lat,lng} | null | Promise
 
     app.innerHTML = `<div class="vide"><p>Chargement du menu…</p></div>`;
 
@@ -208,9 +212,145 @@
           allerSuivi(suiviIndex + (dx < 0 ? 1 : -1));
         }, { passive: true });
       }
+      initialiserCarteSuivi();
     }
 
     const metaLivraison = (c) => (c.lignes || []).find((l) => l && l._meta === "livraison") || null;
+
+    // ----- Suivi GPS du livreur, comme Uber Eats -----
+    // La position arrive dans la méta livraison (liv.gps) via Supabase.
+    function chargerLeaflet() {
+      if (window.L) return Promise.resolve(window.L);
+      if (!leafletPromise) {
+        leafletPromise = new Promise((resolve, reject) => {
+          const css = document.createElement("link");
+          css.rel = "stylesheet";
+          css.href = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css";
+          document.head.appendChild(css);
+          const js = document.createElement("script");
+          js.src = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js";
+          js.onload = () => resolve(window.L);
+          js.onerror = () => { leafletPromise = null; reject(new Error("Leaflet indisponible")); };
+          document.head.appendChild(js);
+        });
+      }
+      return leafletPromise;
+    }
+    const positionLivreur = (liv) => {
+      const g = liv && liv.gps;
+      return g && Number.isFinite(g.lat) && Number.isFinite(g.lng) ? g : null;
+    };
+    function textePosition(liv, coordsClient) {
+      const g = positionLivreur(liv);
+      if (!g) return "";
+      const maj = g.maj_a ? new Date(g.maj_a) : null;
+      let texte = "🛵 Votre livreur est en route";
+      if (coordsClient) {
+        const R = 6371, rad = (d) => d * Math.PI / 180;
+        const dLat = rad(coordsClient.lat - g.lat), dLng = rad(coordsClient.lng - g.lng);
+        const a = Math.sin(dLat / 2) ** 2
+          + Math.cos(rad(g.lat)) * Math.cos(rad(coordsClient.lat)) * Math.sin(dLng / 2) ** 2;
+        const km = 2 * R * Math.asin(Math.sqrt(a));
+        texte += km < 1 ? ` · à environ ${Math.max(50, Math.round(km * 1000 / 50) * 50)} m de chez vous`
+          : ` · à environ ${km.toFixed(1).replace(".", ",")} km de chez vous`;
+      }
+      if (maj && !isNaN(maj)) {
+        const ageS = Math.round((Date.now() - maj.getTime()) / 1000);
+        texte += ageS > 90
+          ? ` · dernière position reçue il y a ${Math.round(ageS / 60)} min`
+          : ` · position mise à jour à ${maj.toLocaleTimeString("fr-FR")}`;
+      }
+      return texte;
+    }
+    // Bloc carte / messages GPS dans le suivi, seulement en cours de livraison.
+    function blocCarteLivraison(cmd, liv) {
+      if (!liv || !liv.parti || cmd.statut !== "prete") return "";
+      const g = liv.gps || {};
+      if (g.statut === "refuse") return `<p class="suivi-carte-msg">📍 Le livreur n'a pas activé le GPS : pas de carte en direct cette fois, mais votre commande est bien en cours de livraison.</p>`;
+      if (g.statut === "indisponible" && !positionLivreur(liv)) return `<p class="suivi-carte-msg">📍 Signal GPS du livreur indisponible pour l'instant : pas de carte en direct, mais votre commande est bien en cours de livraison.</p>`;
+      const pos = positionLivreur(liv);
+      if (!pos) return `<p class="suivi-carte-msg">📍 En cours de livraison — position du livreur en attente… La carte apparaîtra dès que son GPS enverra sa position.</p>`;
+      return `<div class="suivi-carte" data-carte-livraison="${esc(cmd.id)}" role="img"
+          aria-label="Carte en direct de la position de votre livreur"></div>
+        <p class="suivi-carte-msg" data-gps-texte>${esc(textePosition(liv, null))}</p>`;
+    }
+    function geocoderAdresse(liv) {
+      const adresse = [liv.adresse, liv.code_postal, liv.ville].filter(Boolean).join(", ");
+      if (!adresse) return Promise.resolve(null);
+      if (adresse in geocodages) return Promise.resolve(geocodages[adresse]);
+      const p = fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=fr&q="
+          + encodeURIComponent(adresse))
+        .then((r) => r.json())
+        .then((res) => {
+          const coords = res && res[0]
+            ? { lat: parseFloat(res[0].lat), lng: parseFloat(res[0].lon) } : null;
+          geocodages[adresse] = coords && Number.isFinite(coords.lat) ? coords : null;
+          return geocodages[adresse];
+        })
+        .catch(() => { geocodages[adresse] = null; return null; });
+      geocodages[adresse] = p;
+      return p;
+    }
+    async function initialiserCarteSuivi() {
+      const el = app.querySelector("[data-carte-livraison]");
+      if (!el) {
+        if (carteSuivi) { try { carteSuivi.map.remove(); } catch {} carteSuivi = null; }
+        return;
+      }
+      const cmd = commandesSuivies().find((c) => c.id === el.dataset.carteLivraison);
+      const liv = cmd && metaLivraison(cmd);
+      const pos = positionLivreur(liv);
+      if (!cmd || !pos) return;
+      if (carteSuivi && carteSuivi.el === el) { majPositionCarte(cmd); return; }
+      let L;
+      try { L = await chargerLeaflet(); } catch { return; }
+      if (!el.isConnected) return; // re-rendu entre-temps
+      if (carteSuivi) { try { carteSuivi.map.remove(); } catch {} carteSuivi = null; }
+      const map = L.map(el, { scrollWheelZoom: false }).setView([pos.lat, pos.lng], 15);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+      }).addTo(map);
+      const icone = (emoji) => L.divIcon({ className: "marqueur-carte",
+        html: `<span>${emoji}</span>`, iconSize: [40, 40], iconAnchor: [20, 20] });
+      const marqueurLivreur = L.marker([pos.lat, pos.lng], { icon: icone("🛵") })
+        .addTo(map).bindPopup("Votre livreur");
+      carteSuivi = { cmdId: cmd.id, el, map, marqueurLivreur, marqueurClient: null, coordsClient: null };
+      setTimeout(() => map.invalidateSize(), 60);
+      const coordsClient = await geocoderAdresse(liv);
+      if (coordsClient && carteSuivi && carteSuivi.el === el) {
+        carteSuivi.coordsClient = coordsClient;
+        carteSuivi.marqueurClient = L.marker([coordsClient.lat, coordsClient.lng], { icon: icone("🏠") })
+          .addTo(map).bindPopup("Votre adresse");
+        const actuel = commandesSuivies().find((c) => c.id === cmd.id);
+        const posActuelle = positionLivreur(actuel && metaLivraison(actuel)) || pos;
+        map.fitBounds([[posActuelle.lat, posActuelle.lng], [coordsClient.lat, coordsClient.lng]],
+          { padding: [36, 36], maxZoom: 16 });
+        majPositionCarte(actuel || cmd);
+      }
+    }
+    // Mise à jour du marqueur sans re-rendre toute la page (évite le
+    // clignotement de la carte à chaque position reçue).
+    function majPositionCarte(cmd) {
+      if (!carteSuivi || !cmd || carteSuivi.cmdId !== cmd.id) return false;
+      const liv = metaLivraison(cmd);
+      const pos = positionLivreur(liv);
+      if (!pos || !carteSuivi.el.isConnected) return false;
+      carteSuivi.marqueurLivreur.setLatLng([pos.lat, pos.lng]);
+      if (!carteSuivi.map.getBounds().contains([pos.lat, pos.lng])) {
+        carteSuivi.map.panTo([pos.lat, pos.lng]);
+      }
+      const texte = app.querySelector("[data-gps-texte]");
+      if (texte) texte.textContent = textePosition(liv, carteSuivi.coordsClient);
+      return true;
+    }
+    // Signature sans les coordonnées GPS : distingue un simple
+    // déplacement du livreur d'un vrai changement de commande.
+    const signatureSansPosition = (cs) => JSON.stringify(cs.map((c) => ({
+      ...c,
+      lignes: (c.lignes || []).map((l) => l && l._meta === "livraison" && l.gps
+        ? { ...l, gps: { statut: l.gps.statut || "" } } : l),
+    })));
 
     function textePreparation(cmd) {
       if (cmd.statut !== "preparation") return "";
@@ -267,6 +407,7 @@
           <div class="etape ${i <= idx ? "fait" : ""}"><div class="rond">${i <= idx ? "✓" : i + 1}</div><span class="etape-libelle">${libelles[e]}</span></div>`).join("")}
         </div>
         ${textePreparation(cmd)}
+        ${blocCarteLivraison(cmd, liv)}
         ${liv && liv.code_confirmation && cmd.statut !== "servie" ? `<div class="code-remise"><span class="code-remise-titre">🔑 Votre code de confirmation</span><strong class="code-remise-chiffres">${esc(liv.code_confirmation)}</strong><span>Donnez ce code au livreur à la réception de votre commande.</span></div>` : ""}
         <p style="color:var(--muted);margin:0">${liv
           ? `🛵 Livraison : ${esc(liv.adresse)}, ${esc(liv.code_postal || "")} ${esc(liv.ville)} · ${cmd.statut === "servie" ? "Livrée, bon appétit !" : liv.parti ? "Le livreur est en route !" : (liv.frais_cents ? `Payée en ligne, livraison ${eur(liv.frais_cents)} incluse.` : "Payée en ligne, livraison offerte.")}`
@@ -673,7 +814,21 @@
       rendre();
     })();
 
-    const desabonner = window.M2P.surCommandes(slug, (cs) => { commandes = cs; if (commerce) rendre(); });
+    const desabonner = window.M2P.surCommandes(slug, (cs) => {
+      const avant = signatureSansPosition(commandes);
+      commandes = cs;
+      if (!commerce) return;
+      if (signatureSansPosition(cs) === avant) {
+        // Seule la position GPS du livreur a bougé : on déplace le
+        // marqueur en place. Si la carte n'existe pas encore
+        // (première position), on re-rend pour la créer.
+        const suivies = commandesSuivies();
+        const cmd = suivies[Math.min(suiviIndex, suivies.length - 1)];
+        if (cmd && majPositionCarte(cmd)) return;
+        if (!cmd || !positionLivreur(metaLivraison(cmd))) return;
+      }
+      rendre();
+    });
     const minuteur = setInterval(() => {
       const suivi = commandesSuivies().find((c) => c.statut === "preparation");
       if (commerce && suivi
