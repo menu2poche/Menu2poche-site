@@ -381,7 +381,7 @@
         <div id="p-lignes">${lignesHtml()}</div>
         ${s ? `<div class="suggestion"><strong>Et avec ça ?</strong>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:8px">
-            <span>${esc(s.item.name)} · ${eur(s.item.priceCents)}</span>
+            <span><span class="sugg-nom">${esc(s.item.name)}</span> · <span class="sugg-prix">${eur(s.item.priceCents)}</span></span>
             <button class="btn btn-orange" id="p-suggestion" style="padding:10px 18px">Ajouter</button>
           </div></div>` : ""}
         ${reductionPoints() ? `<div style="display:flex;justify-content:space-between;margin:14px 0 0;color:var(--orange);font-weight:800">
