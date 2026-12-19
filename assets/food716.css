@@ -160,3 +160,14 @@ body.f716 .livreur-remise-ligne{display:flex;gap:10px;flex-wrap:wrap}
 body.f716 .livreur-code-input{flex:1;min-width:160px;text-align:center;font-size:1.7rem;letter-spacing:.3em;font-weight:900;padding:12px;border:2px solid #333;border-radius:16px;background:#171717;color:#fff}
 body.f716 .livreur-code-input:focus{outline:none;border-color:#ff5a00}
 body.f716 .livreur-aide{color:#c9c9cf;margin:10px 0 0}
+
+/* Suivi multi-commandes : carrousel swipe + traits indicateurs. */
+body.f716 .suivi-nav{display:flex;align-items:center;gap:12px;margin-top:22px}
+body.f716 .suivi-traits{flex:1;display:flex;gap:6px}
+body.f716 .suivi-trait{flex:1;height:6px;border:0;border-radius:999px;background:#3a3a3a;padding:0;cursor:pointer}
+body.f716 .suivi-trait.sel{background:#ff5a00}
+body.f716 .suivi-fleche{width:40px;height:40px;flex:none;border-radius:50%;border:1px solid #333;background:#171717;color:#fff;font-size:1.4rem;font-weight:900;cursor:pointer;line-height:1}
+body.f716 .suivi-fleche:disabled{opacity:.3;cursor:default}
+body.f716 .suivi-compteur{color:#ffb37a;font-weight:800;text-align:center;margin:8px 0 0}
+body.f716 .suivi-terminee{background:#14532d;color:#86efac;border-radius:999px;padding:3px 12px;font-size:.85rem;font-weight:800;white-space:nowrap}
+#suivi-carrousel{touch-action:pan-y}
