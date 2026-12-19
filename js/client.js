@@ -195,6 +195,7 @@
           <div class="etape ${i <= idx ? "fait" : ""}"><div class="rond">${i <= idx ? "✓" : i + 1}</div><span class="etape-libelle">${libelles[e]}</span></div>`).join("")}
         </div>
         ${textePreparation(cmd)}
+        ${liv && liv.code_confirmation && cmd.statut !== "servie" ? `<div class="code-remise"><span class="code-remise-titre">🔑 Votre code de confirmation</span><strong class="code-remise-chiffres">${esc(liv.code_confirmation)}</strong><span>Donnez ce code au livreur à la réception de votre commande.</span></div>` : ""}
         <p style="color:var(--muted);margin:0">${liv
           ? `🛵 Livraison : ${esc(liv.adresse)}, ${esc(liv.ville)} · ${cmd.statut === "servie" ? "Livrée, bon appétit !" : liv.parti ? "Le livreur est en route !" : (liv.frais_cents ? `Payée en ligne, livraison ${eur(liv.frais_cents)} incluse.` : "Payée en ligne, livraison offerte.")}`
           : cmd.type === "sur_place"
@@ -523,7 +524,12 @@
       const { livraison, ...reste } = partiel;
       const frais = livraison ? fraisLivraison() : 0;
       const lignes = [...panier];
-      if (livraison) lignes.push({ _meta: "livraison", ...livraison, frais_cents: frais, parti: false });
+      // Code de confirmation de remise (6 chiffres aléatoires) : affiché
+      // en gros au client, le livreur le saisit dans sa page pour valider.
+      const codeConfirmation = livraison
+        ? String(Math.floor(100000 + Math.random() * 900000)) : null;
+      if (livraison) lignes.push({ _meta: "livraison", ...livraison, frais_cents: frais,
+        parti: false, code_confirmation: codeConfirmation });
       // Points crédités seulement sur commande payée en ligne (pas sur place non payée).
       const telFid = livraison ? livraison.telephone : fideliteTel;
       let pointsGagnes = 0;
@@ -554,6 +560,7 @@
                 ? `Table ${esc(cmd.table_numero)} · à régler au comptoir.`
                 : "Payée en ligne (démo). Présentez votre numéro au comptoir."}
             </p>
+            ${codeConfirmation ? `<div class="code-remise"><span class="code-remise-titre">🔑 Votre code de confirmation</span><strong class="code-remise-chiffres">${esc(codeConfirmation)}</strong><span>Donnez ce code au livreur à la réception de votre commande. Il reste affiché dans votre suivi.</span></div>` : ""}
             ${pointsGagnes || reductionUtilisee ? `<p style="font-weight:800;color:var(--orange)">⭐ ${pointsGagnes ? `+${pointsGagnes} point${pointsGagnes > 1 ? "s" : ""} de fidélité` : ""}${reductionUtilisee ? ` · −${eur(reductionUtilisee)} de points utilisés` : ""}</p>` : ""}
             <button class="btn btn-orange" id="ok-suivi" style="width:100%">Suivre ma commande</button>
           </div>`);
