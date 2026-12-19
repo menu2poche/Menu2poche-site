@@ -39,6 +39,10 @@
     const estPayee = (c) => c.paiement_statut === "payee_en_ligne" || c.paiement_statut === "payee_comptoir";
     const terminee = (c) => c.statut === "servie" && estPayee(c)
       || (c.statut === "prete" && estPayee(c) && !metaLivraison(c));
+    // Dès que le livreur est parti (marqué par le commerçant ou « Je pars »
+    // côté livreur), la commande livraison quitte la file active commerçant.
+    // Elle reste en base : visible côté livreur, suivi client et historique.
+    const livreurParti = (c) => { const liv = metaLivraison(c); return !!(liv && liv.parti); };
 
     function rendreCode(erreur) {
       app.innerHTML = `
@@ -171,7 +175,7 @@
       if (!commerce) return;
       if (!connecte()) return rendreCode();
       const jour = duJour();
-      const file = jour.filter((c) => c.statut !== "annulee" && !terminee(c));
+      const file = jour.filter((c) => c.statut !== "annulee" && !terminee(c) && !livreurParti(c));
       const nouvelles = file.filter((c) => c.statut === "nouvelle").length;
       const enLigne = jour.filter((c) => c.paiement_statut === "payee_en_ligne" && c.statut !== "annulee");
       const comptoir = jour.filter((c) => c.paiement_statut === "payee_comptoir" && c.statut !== "annulee");
@@ -265,7 +269,7 @@
           l && l._meta === "livraison" ? { ...l, parti: true, parti_a: new Date().toISOString() } : l);
         await window.M2P.majCommande(c.id, { lignes });
         commandes = await window.M2P.listerCommandes(slug);
-        toast("Le livreur est parti : le client le voit dans son suivi.");
+        toast("Le livreur est parti : commande retirée de la file, le client le voit dans son suivi.");
         rendre();
       }));
       app.querySelectorAll("[data-encaisser]").forEach((b) => b.addEventListener("click", async () => {
