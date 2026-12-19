@@ -49,6 +49,10 @@
       desabonnement = window.VueCommercant(app, seg[0]) || null;
       return;
     }
+    if (seg.length === 2 && seg[1] === "livreur") {
+      desabonnement = window.VueLivreur(app, seg[0]) || null;
+      return;
+    }
     if (seg.length === 1) {
       desabonnement = window.VueClient(app, seg[0]) || null;
       return;
