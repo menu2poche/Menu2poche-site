@@ -269,7 +269,7 @@
         ${textePreparation(cmd)}
         ${liv && liv.code_confirmation && cmd.statut !== "servie" ? `<div class="code-remise"><span class="code-remise-titre">🔑 Votre code de confirmation</span><strong class="code-remise-chiffres">${esc(liv.code_confirmation)}</strong><span>Donnez ce code au livreur à la réception de votre commande.</span></div>` : ""}
         <p style="color:var(--muted);margin:0">${liv
-          ? `🛵 Livraison : ${esc(liv.adresse)}, ${esc(liv.ville)} · ${cmd.statut === "servie" ? "Livrée, bon appétit !" : liv.parti ? "Le livreur est en route !" : (liv.frais_cents ? `Payée en ligne, livraison ${eur(liv.frais_cents)} incluse.` : "Payée en ligne, livraison offerte.")}`
+          ? `🛵 Livraison : ${esc(liv.adresse)}, ${esc(liv.code_postal || "")} ${esc(liv.ville)} · ${cmd.statut === "servie" ? "Livrée, bon appétit !" : liv.parti ? "Le livreur est en route !" : (liv.frais_cents ? `Payée en ligne, livraison ${eur(liv.frais_cents)} incluse.` : "Payée en ligne, livraison offerte.")}`
           : cmd.type === "sur_place"
           ? `Table ${esc(cmd.table_numero)} · ${cmd.paiement_statut === "payee_comptoir" ? "Payée au comptoir, merci !" : "À régler au comptoir."}`
           : "Commande payée en ligne. Présentez votre numéro au comptoir."}</p>`}
@@ -489,7 +489,10 @@
           <label class="champ">Votre nom *<input id="liv-nom" autocomplete="name" placeholder="Nom pour le livreur"></label>
           <label class="champ">Téléphone *<input id="liv-tel" type="tel" autocomplete="tel" placeholder="06 12 34 56 78"></label>
           <label class="champ">Adresse de livraison *<input id="liv-adresse" autocomplete="street-address" placeholder="12 rue des Lilas"></label>
-          <label class="champ">Ville *<input id="liv-ville" autocomplete="address-level2" placeholder="Belfort"></label>
+          <div style="display:grid;grid-template-columns:1fr 2fr;gap:14px">
+            <label class="champ">Code postal *<input id="liv-code-postal" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" autocomplete="postal-code" placeholder="90000"></label>
+            <label class="champ">Ville *<input id="liv-ville" autocomplete="address-level2" placeholder="Belfort"></label>
+          </div>
           <label class="champ">Précisions (optionnel)<input id="liv-precisions" placeholder="Étage, code, repère…"></label>
           <div id="liv-erreur"></div>
           <button class="btn btn-orange" id="p-livraison" style="width:100%">Se faire livrer · payer en ligne · ${eur(totalPanier() + fraisLivraison())}${fraisLivraison() ? " (dont 3,90 € de livraison)" : " · livraison offerte"}</button>
@@ -527,10 +530,17 @@
         const val = (id) => modal.querySelector("#" + id).value.trim();
         const liv = { nom: val("liv-nom") || modal.querySelector("#p-nom").value.trim(),
           telephone: val("liv-tel") || fideliteTel, adresse: val("liv-adresse"),
+          code_postal: val("liv-code-postal").replace(/\s/g, ""),
           ville: val("liv-ville"), precisions: val("liv-precisions") };
         if (!liv.nom || !liv.telephone || !liv.adresse || !liv.ville) {
           modal.querySelector("#liv-erreur").innerHTML =
             `<div class="erreur">Pour la livraison, indiquez votre nom, votre téléphone, votre adresse et votre ville.</div>`;
+          return;
+        }
+        if (!/^\d{5}$/.test(liv.code_postal)) {
+          modal.querySelector("#liv-erreur").innerHTML =
+            `<div class="erreur">Indiquez votre code postal à 5 chiffres.</div>`;
+          modal.querySelector("#liv-code-postal").focus();
           return;
         }
         ouvrirPaiement(liv.nom, liv);
@@ -560,7 +570,7 @@
           <span>🛵 Frais de livraison</span><span>${fraisLivraison() ? eur(fraisLivraison()) : "Offerte 🎉"}</span></div>` : ""}
         <div style="display:flex;justify-content:space-between;font-size:1.2rem;font-weight:800;margin:14px 0">
           <span>Total à payer</span><span>${eur(totalPanier() + (livraison ? fraisLivraison() : 0))}</span></div>
-        ${livraison ? `<p style="color:var(--muted);margin:0 0 14px">🛵 Livraison : ${esc(livraison.adresse)}, ${esc(livraison.ville)}${fraisLivraison() ? ` · Plus que ${eur(2500 - totalBrut())} d'achat pour la livraison offerte.` : " · Livraison offerte dès 25 € d'achat."}</p>` : ""}
+        ${livraison ? `<p style="color:var(--muted);margin:0 0 14px">🛵 Livraison : ${esc(livraison.adresse)}, ${esc(livraison.code_postal || "")} ${esc(livraison.ville)}${fraisLivraison() ? ` · Plus que ${eur(2500 - totalBrut())} d'achat pour la livraison offerte.` : " · Livraison offerte dès 25 € d'achat."}</p>` : ""}
         <button class="btn btn-noir" id="pay-apple" style="width:100%;margin-bottom:10px"> Apple Pay (démo)</button>
         <button class="btn btn-ghost" id="pay-google" style="width:100%;margin-bottom:20px">G Pay · Google Pay (démo)</button>
         <h3 style="margin:0 0 6px">Ou par carte bancaire (démo)</h3>
@@ -629,7 +639,7 @@
             <p style="color:var(--muted);line-height:1.6">
               Numéro <strong style="color:var(--texte)">${esc(cmd.numero || "")}</strong> · ${eur(cmd.total_cents)}<br>
               ${livraison
-                ? `🛵 Livraison : ${esc(livraison.adresse)}, ${esc(livraison.ville)}.<br>Payée en ligne (démo) · ${frais ? "livraison " + eur(frais) + " incluse" : "livraison offerte"}.`
+                ? `🛵 Livraison : ${esc(livraison.adresse)}, ${esc(livraison.code_postal || "")} ${esc(livraison.ville)}.<br>Payée en ligne (démo) · ${frais ? "livraison " + eur(frais) + " incluse" : "livraison offerte"}.`
                 : cmd.type === "sur_place"
                 ? `Table ${esc(cmd.table_numero)} · à régler au comptoir.`
                 : "Payée en ligne (démo). Présentez votre numéro au comptoir."}
