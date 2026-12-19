@@ -32,6 +32,13 @@
     const suiviAutoParCmd = {}; // cmdId -> bool (recentrage auto)
     const geocodages = {}; // adresse -> coords | null | Promise
     const routesCache = {}; // cmdId -> { latlngs, distanceM, dureeS, origine, a }
+    // Tournée multi-livraisons : ordre conseillé au plus proche voisin
+    // (matrice OSRM), arrêts numérotés, choix libre du livreur.
+    let tourneeCache = null; // { cle, ordre, coords, etapes, totalM, totalS, a }
+    let tourneeCalculEnCours = null;
+    let arretChoisiId = null;
+    let carteTournee = null; // { el, map, marqueurLivreur, marqueurs, lignes }
+    let tourneeToken = 0;
 
     const cleSession = "m2p_livreur_" + slug;
     const connecte = () => localStorage.getItem(cleSession) === "1";
@@ -317,12 +324,188 @@
         }
         calculerRoute(cmdId, false);
       }
+      if (carteTournee && carteTournee.el.isConnected) {
+        carteTournee.marqueurLivreur.setLatLng([gpsDernierePosition.lat, gpsDernierePosition.lng]);
+      }
     }
     function detruireCartes() {
       for (const cmdId of Object.keys(cartesLivreur)) {
         try { cartesLivreur[cmdId].map.remove(); } catch {}
         delete cartesLivreur[cmdId];
       }
+      if (carteTournee) { try { carteTournee.map.remove(); } catch {} carteTournee = null; }
+      tourneeToken++;
+    }
+
+    // ----- Tournée optimisée (plus proche voisin) -----
+    const livraisonsPretes = () => commandes.filter((c) =>
+      (c.created_at || "").slice(0, 10) === window.M2P.today()
+      && metaLivraison(c) && c.statut === "prete");
+
+    async function calculerTournee() {
+      const livraisons = livraisonsPretes();
+      if (livraisons.length < 2 || !gpsDernierePosition) return null;
+      const cle = livraisons.map((c) => c.id).sort().join("|")
+        + "@" + gpsDernierePosition.lat.toFixed(3) + "," + gpsDernierePosition.lng.toFixed(3);
+      if (tourneeCache && tourneeCache.cle === cle && Date.now() - tourneeCache.a < 60000) {
+        return tourneeCache;
+      }
+      if (tourneeCalculEnCours) return tourneeCalculEnCours;
+      tourneeCalculEnCours = (async () => {
+        const coords = {};
+        for (const c of livraisons) {
+          const co = await geocoderAdresse(metaLivraison(c));
+          if (co) coords[c.id] = co;
+        }
+        const ids = livraisons.map((c) => c.id).filter((id) => coords[id]);
+        if (ids.length < 2) return null;
+        const origine = { lat: gpsDernierePosition.lat, lng: gpsDernierePosition.lng };
+        const points = [origine, ...ids.map((id) => coords[id])];
+        // Matrice des temps de trajet routiers OSRM (gratuit, sans clé).
+        let durees = null, distances = null;
+        try {
+          const chaine = points.map((p) => `${p.lng},${p.lat}`).join(";");
+          const r = await fetch(`https://router.project-osrm.org/table/v1/driving/${chaine}?annotations=duration,distance`);
+          const data = await r.json();
+          if (data && data.durations) { durees = data.durations; distances = data.distances; }
+        } catch {}
+        const cout = (i, j) => (durees && durees[i] && durees[i][j] != null)
+          ? durees[i][j] : distanceM(points[i], points[j]) / 8; // repli ~29 km/h
+        // Plus proche voisin : départ livreur, puis arrêt le plus proche
+        // de l'arrêt précédent, et ainsi de suite.
+        const restants = new Set(ids.map((_, k) => k + 1));
+        const ordreIdx = [];
+        let courant = 0;
+        while (restants.size) {
+          let meilleur = null, meilleurCout = Infinity;
+          for (const j of restants) {
+            const cst = cout(courant, j);
+            if (cst < meilleurCout) { meilleurCout = cst; meilleur = j; }
+          }
+          ordreIdx.push(meilleur); restants.delete(meilleur); courant = meilleur;
+        }
+        const ordre = ordreIdx.map((i) => ids[i - 1]);
+        // Tracé + distance/durée de chaque étape (route OSRM par étape).
+        const etapes = {};
+        let totalM = 0, totalS = 0, precedent = origine, precedentIdx = 0;
+        for (let k = 0; k < ordre.length; k++) {
+          const id = ordre[k], dest = coords[id], destIdx = ordreIdx[k];
+          let etape = null;
+          try {
+            const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${precedent.lng},${precedent.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson`);
+            const data = await r.json();
+            const route = data && data.routes && data.routes[0];
+            if (route) etape = {
+              latlngs: route.geometry.coordinates.map(([lng, lat]) => [lat, lng]),
+              distanceM: route.distance, dureeS: route.duration,
+            };
+          } catch {}
+          if (!etape) etape = {
+            latlngs: null,
+            distanceM: (distances && distances[precedentIdx] && distances[precedentIdx][destIdx] != null)
+              ? distances[precedentIdx][destIdx] : distanceM(precedent, dest),
+            dureeS: cout(precedentIdx, destIdx), volOiseau: true,
+          };
+          etapes[id] = etape;
+          totalM += etape.distanceM; totalS += etape.dureeS;
+          precedent = dest; precedentIdx = destIdx;
+        }
+        tourneeCache = { cle, ordre, coords, etapes, totalM, totalS,
+          sansAdresse: livraisons.length - ids.length, a: Date.now() };
+        return tourneeCache;
+      })();
+      try { return await tourneeCalculEnCours; }
+      finally { tourneeCalculEnCours = null; }
+    }
+
+    function choisirArret(cmdId) {
+      arretChoisiId = cmdId;
+      app.querySelectorAll("[data-arret]").forEach((b) =>
+        b.classList.toggle("choisi", b.dataset.arret === cmdId));
+      if (carteTournee) {
+        for (const [id, ligne] of Object.entries(carteTournee.lignes)) {
+          if (ligne) ligne.setStyle(id === cmdId
+            ? { color: "#ff5a00", weight: 8, opacity: 1 }
+            : { color: "#ffb37a", weight: 4, opacity: .75 });
+        }
+        const marqueur = carteTournee.marqueurs[cmdId];
+        if (marqueur) marqueur.openPopup();
+      }
+    }
+
+    async function initialiserTournee() {
+      const el = app.querySelector("[data-carte-tournee]");
+      const listeEl = app.querySelector("[data-tournee-liste]");
+      if (!el || !listeEl || !gpsDernierePosition) return;
+      const token = ++tourneeToken;
+      let L;
+      try { L = await chargerLeaflet(); } catch {
+        listeEl.innerHTML = `<p class="livreur-aide">🧭 Carte de tournée indisponible (connexion).</p>`;
+        return;
+      }
+      const tournee = await calculerTournee();
+      if (token !== tourneeToken || !el.isConnected) return;
+      if (!tournee) {
+        listeEl.innerHTML = `<p class="livreur-aide">🧭 Adresses introuvables sur la carte : suivez l'ordre des commandes ci-dessous.</p>`;
+        return;
+      }
+      if (!arretChoisiId || !tournee.ordre.includes(arretChoisiId)) {
+        const enRoute = tournee.ordre.find((id) => {
+          const c = commandes.find((x) => x.id === id);
+          return c && metaLivraison(c).parti;
+        });
+        arretChoisiId = enRoute || tournee.ordre[0];
+      }
+      const map = L.map(el, { scrollWheelZoom: false })
+        .setView([gpsDernierePosition.lat, gpsDernierePosition.lng], 14);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+      }).addTo(map);
+      const iconeLivreur = L.divIcon({ className: "marqueur-carte",
+        html: "<span>🛵</span>", iconSize: [40, 40], iconAnchor: [20, 20] });
+      const marqueurLivreur = L.marker([gpsDernierePosition.lat, gpsDernierePosition.lng],
+        { icon: iconeLivreur }).addTo(map).bindPopup("Vous");
+      const marqueurs = {}, lignes = {}, bornes = [[gpsDernierePosition.lat, gpsDernierePosition.lng]];
+      tournee.ordre.forEach((id, k) => {
+        const co = tournee.coords[id];
+        const c = commandes.find((x) => x.id === id);
+        const liv = c && metaLivraison(c);
+        const icone = L.divIcon({ className: "marqueur-arret",
+          html: `<span>${k + 1}</span>`, iconSize: [38, 38], iconAnchor: [19, 19] });
+        marqueurs[id] = L.marker([co.lat, co.lng], { icon: icone }).addTo(map)
+          .bindPopup(`<strong>Arrêt ${k + 1}</strong> — ${esc(liv ? (liv.nom || "") : "")}<br>${esc(liv ? [liv.adresse, liv.ville].filter(Boolean).join(", ") : "")}`);
+        marqueurs[id].on("click", () => choisirArret(id));
+        bornes.push([co.lat, co.lng]);
+        const etape = tournee.etapes[id];
+        lignes[id] = etape && etape.latlngs
+          ? L.polyline(etape.latlngs, { color: "#ffb37a", weight: 4, opacity: .75 }).addTo(map)
+          : null;
+      });
+      carteTournee = { el, map, marqueurLivreur, marqueurs, lignes };
+      map.fitBounds(bornes, { padding: [40, 40], maxZoom: 15 });
+      setTimeout(() => map.invalidateSize(), 60);
+      listeEl.innerHTML = `
+        <p class="tournee-total">🧭 Parcours conseillé : <strong>${formatDistance(tournee.totalM)} · ${formatDuree(tournee.totalS)}</strong> pour ${tournee.ordre.length} arrêts${tournee.sansAdresse ? ` (${tournee.sansAdresse} adresse introuvable sur la carte)` : ""}. Touchez un arrêt pour le choisir, vous restez libre de l'ordre.</p>
+        ${tournee.ordre.map((id, k) => {
+          const c = commandes.find((x) => x.id === id);
+          const liv = c && metaLivraison(c);
+          const etape = tournee.etapes[id];
+          return `<button class="tournee-arret" type="button" data-arret="${id}">
+            <span class="tournee-numero">${k + 1}</span>
+            <span class="tournee-texte"><strong>${esc(c ? c.numero || "" : "")} — ${esc(liv ? liv.nom || "" : "")}</strong>
+            <br>${esc(liv ? [liv.adresse, [liv.code_postal, liv.ville].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "")}
+            <br><span class="tournee-etape">${k === 0 ? "Depuis votre position" : "Depuis l'arrêt " + k} : ${formatDistance(etape.distanceM)} · ${formatDuree(etape.dureeS)}${etape.volOiseau ? " (estimé)" : ""} · ${liv && liv.parti ? "🛵 en cours de livraison" : "prête à partir"}</span></span>
+          </button>`;
+        }).join("")}`;
+      listeEl.querySelectorAll("[data-arret]").forEach((b) =>
+        b.addEventListener("click", () => choisirArret(b.dataset.arret)));
+      // Numéro d'arrêt aussi sur chaque carte commande ci-dessous.
+      tournee.ordre.forEach((id, k) => {
+        const badge = app.querySelector(`[data-arret-badge="${id}"]`);
+        if (badge) badge.textContent = `Arrêt n°${k + 1}`;
+      });
+      choisirArret(arretChoisiId);
     }
     async function initialiserCartesLivreur() {
       const els = app.querySelectorAll("[data-carte-livreur]");
@@ -425,6 +608,7 @@
       return `<div class="commande ${liv.parti ? "" : "nouvelle"}">
         <div class="entete">
           <strong style="font-size:1.25rem">${esc(c.numero || "")}</strong>
+          <span class="tournee-badge" data-arret-badge="${c.id}"></span>
           <span class="statut st-${esc(c.statut)}">${liv.parti ? "En cours de livraison" : "Prête à partir"}</span>
           <span style="color:var(--muted);font-weight:700">${heure(c.created_at)}</span>
           <strong style="font-size:1.25rem">${eur(c.total_cents)}</strong>
@@ -511,6 +695,15 @@
             : "📍 <strong>Suivi GPS</strong> — activez-le pour que le client voie votre position en direct, comme Uber Eats."}</span>
           ${gpsStatut !== "actif" ? `<button class="btn btn-orange" id="activer-gps" style="padding:12px 18px">📍 Activer le suivi GPS</button>` : ""}
         </div>` : ""}
+        ${livraisons.length >= 2 ? `<div class="tournee">
+          <h2>🗺 Tournée optimisée — ${livraisons.length} livraisons</h2>
+          <p class="livreur-aide">Ordre conseillé : la livraison la plus proche d'abord, puis la plus proche de celle-ci, et ainsi de suite. Toutes les commandes démarrées suivent votre position en direct chez chaque client.</p>
+          ${aPartir.length ? `<button class="btn btn-vert livreur-gros" id="demarrer-tournee" style="width:100%">🛵 Démarrer toute la tournée (${aPartir.length} livraison${aPartir.length > 1 ? "s" : ""})</button>` : ""}
+          ${gpsDernierePosition ? `<div class="livreur-carte tournee-carte" data-carte-tournee role="img" aria-label="Carte de la tournée : arrêts numérotés dans l'ordre conseillé"></div>
+          <div data-tournee-liste><p class="livreur-aide">🧭 Calcul du parcours le plus court…</p></div>`
+          : `<p class="livreur-aide">📍 Activez le GPS pour calculer l'ordre le plus court de vos arrêts.</p>
+             <button class="btn btn-orange livreur-gros" id="activer-gps-tournee" style="width:100%">📍 Activer le GPS et calculer la tournée</button>`}
+        </div>` : ""}
         ${enPrep ? `<p style="color:#ffb37a;font-weight:700">⏱ ${enPrep} livraison${enPrep > 1 ? "s" : ""} encore en cuisine, elle${enPrep > 1 ? "s" : ""} apparaîtra${enPrep > 1 ? "ont" : ""} ici dès qu'elle${enPrep > 1 ? "s" : ""} sera prête.</p>` : ""}
         ${livraisons.length ? livraisons.map(carteLivraison).join("")
           : `<div class="vide"><p style="font-size:2.4rem;margin:0">🛵</p>
@@ -530,6 +723,30 @@
         if (c) ouvrirChoixGPS(c);
       }));
       initialiserCartesLivreur();
+      initialiserTournee();
+      const btnGpsTournee = app.querySelector("#activer-gps-tournee");
+      if (btnGpsTournee) btnGpsTournee.addEventListener("click", demarrerGps);
+      const btnTournee = app.querySelector("#demarrer-tournee");
+      if (btnTournee) btnTournee.addEventListener("click", async () => {
+        demarrerGps(); // autorisation GPS dans le geste du clic
+        btnTournee.disabled = true;
+        btnTournee.textContent = "Démarrage de la tournée…";
+        // Démarre chaque livraison prête : chaque client passe en
+        // « En cours de livraison » et reçoit la position en direct.
+        for (const c of livraisonsPretes().filter((x) => !metaLivraison(x).parti)) {
+          const lignes = (c.lignes || []).map((l) =>
+            l && l._meta === "livraison"
+              ? { ...l, parti: true, parti_a: new Date().toISOString(),
+                  gps: { statut: gpsStatut === "actif" ? "actif" : "en_attente",
+                         ...(gpsDernierePosition || {}) } }
+              : l);
+          await window.M2P.majCommande(c.id, { lignes }).catch(() => {});
+        }
+        commandes = await window.M2P.listerCommandes(slug);
+        await envoyerPosition(true); // position envoyée à TOUS les clients de la tournée
+        toast("Tournée démarrée : chaque client voit « En cours de livraison » et votre position sur sa carte.");
+        rendre();
+      });
       app.querySelectorAll("[data-suivi-auto]").forEach((b) => b.addEventListener("click", () => {
         const cmdId = b.dataset.suiviAuto;
         suiviAutoParCmd[cmdId] = suiviAutoParCmd[cmdId] === false;
