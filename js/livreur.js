@@ -38,12 +38,51 @@
       app.querySelector("#code").focus();
     }
 
+    function ouvrirChoixGPS(c) {
+      const liv = metaLivraison(c);
+      if (!liv) return;
+      const adresseComplete = [liv.adresse, liv.ville].filter(Boolean).join(", ");
+      if (!adresseComplete) return;
+      const destination = encodeURIComponent(adresseComplete);
+      const choix = [
+        ["Google Maps", "https://www.google.com/maps/dir/?api=1&destination=" + destination],
+        ["Waze", "https://waze.com/ul?q=" + destination + "&navigate=yes"],
+        ["Apple Plans", "https://maps.apple.com/?daddr=" + destination],
+      ];
+
+      document.querySelector(".gps-fond")?.remove();
+      const fond = document.createElement("div");
+      fond.className = "modal-fond gps-fond";
+      fond.setAttribute("role", "dialog");
+      fond.setAttribute("aria-modal", "true");
+      fond.setAttribute("aria-label", "Choisir votre GPS");
+      fond.innerHTML = `<div class="modal gps-modal">
+        <button class="fermer" type="button" aria-label="Fermer">×</button>
+        <h2>🧭 Choisir votre GPS</h2>
+        <p class="gps-adresse">📍 ${esc(adresseComplete)}</p>
+        <div class="gps-choix">
+          ${choix.map(([nom, lien]) => `<a class="btn btn-orange gps-option" href="${lien}" target="_blank" rel="noopener">${nom}</a>`).join("")}
+        </div>
+        <button class="btn btn-blanc gps-annuler" type="button">Annuler</button>
+      </div>`;
+
+      const fermer = () => {
+        document.removeEventListener("keydown", surTouche);
+        fond.remove();
+      };
+      const surTouche = (e) => { if (e.key === "Escape") fermer(); };
+      fond.addEventListener("click", (e) => { if (e.target === fond) fermer(); });
+      fond.querySelector(".fermer").addEventListener("click", fermer);
+      fond.querySelector(".gps-annuler").addEventListener("click", fermer);
+      fond.querySelectorAll(".gps-option").forEach((a) => a.addEventListener("click", fermer));
+      document.addEventListener("keydown", surTouche);
+      document.body.appendChild(fond);
+      fond.querySelector(".gps-option").focus();
+    }
+
     function carteLivraison(c) {
       const liv = metaLivraison(c);
       const tel = String(liv.telephone || "").replace(/[^+\d]/g, "");
-      const adresseComplete = `${liv.adresse || ""}, ${liv.ville || ""}`;
-      const maps = "https://www.google.com/maps/dir/?api=1&destination="
-        + encodeURIComponent(adresseComplete);
       const payee = c.paiement_statut === "payee_en_ligne" || c.paiement_statut === "payee_comptoir";
       return `<div class="commande ${liv.parti ? "" : "nouvelle"}">
         <div class="entete">
@@ -54,7 +93,7 @@
         </div>
         <div class="livreur-adresse">
           <div class="livreur-nom">👤 ${esc(liv.nom || c.client_nom || "")}</div>
-          <div class="livreur-rue">📍 ${esc(liv.adresse || "")}<br>${esc(liv.ville || "")}</div>
+          <button class="livreur-rue livreur-adresse-lien" type="button" data-gps="${c.id}" aria-label="Ouvrir l'adresse dans un GPS">📍 ${esc(liv.adresse || "")}<br>${esc(liv.ville || "")}<span class="livreur-gps-indice">Toucher pour ouvrir le GPS</span></button>
           ${liv.precisions ? `<div class="livreur-precisions">Précisions : ${esc(liv.precisions)}</div>` : ""}
           <div class="livreur-precisions">${payee ? "✅ Déjà payée en ligne" : "💶 À encaisser à la livraison"} · Frais de livraison : ${liv.frais_cents ? eur(liv.frais_cents) : "offerte"}</div>
         </div>
@@ -64,7 +103,7 @@
           ${l.sans && l.sans.length ? `<br>${l.sans.map((s) => `<span class="sans-rouge">SANS ${esc(s)}</span>`).join(" · ")}` : ""}
         </li>`).join("")}</ul>
         <div class="livreur-actions">
-          <a class="btn btn-orange livreur-gros" href="${maps}" target="_blank" rel="noopener">🧭 Itinéraire</a>
+          <button class="btn btn-orange livreur-gros" type="button" data-gps="${c.id}">🧭 Itinéraire</button>
           ${tel ? `<a class="btn btn-blanc livreur-gros" href="tel:${esc(tel)}">📞 Appeler</a>` : ""}
           ${liv.parti ? "" : `<button class="btn btn-vert livreur-gros" data-partir="${c.id}">🛵 Je pars</button>`}
         </div>
@@ -116,6 +155,10 @@
       app.querySelector("#bouton-sortir").addEventListener("click", () => {
         localStorage.removeItem(cleSession); rendre();
       });
+      app.querySelectorAll("[data-gps]").forEach((b) => b.addEventListener("click", () => {
+        const c = commandes.find((x) => x.id === b.dataset.gps);
+        if (c) ouvrirChoixGPS(c);
+      }));
       app.querySelectorAll("[data-code-remise]").forEach((inp) =>
         inp.addEventListener("input", () => {
           inp.value = inp.value.replace(/\D/g, "").slice(0, 6);
