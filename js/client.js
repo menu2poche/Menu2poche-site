@@ -117,7 +117,9 @@
         ${!est716 && suivi ? blocSuivi(suivi) : ""}
         ${est716 && catSel && suivi ? blocSuivi(suivi) : ""}
         ${!est716 ? `<input class="recherche" id="recherche" type="search" placeholder="Rechercher un plat, un burger, une pizza…" value="${esc(recherche)}">` : ""}
-        ${slug === "food-716-b" ? `<div class="f716-infos-b">⭐ Fidélité : 10 € d'achat = 1 point · 10 points = 1 € offert, avec votre numéro de téléphone, sans compte.<br>🛵 Livraison 3,90 € · <strong>offerte dès 25 € d'achat</strong></div>` : ""}
+        ${slug === "food-716-b" ? `<div class="f716-infos-b">${normTel(fideliteTel).length >= 8
+          ? `<span style="font-size:1.25rem;font-weight:900;color:#fff">⭐ Vous avez ${soldePoints(fideliteTel)} point${soldePoints(fideliteTel) > 1 ? "s" : ""}</span><br>10 points = 1 € offert, à utiliser dans votre panier.`
+          : `⭐ Gagnez des points à chaque commande : 10 € d'achat = 1 point · 10 points = 1 € offert, avec votre numéro de téléphone, sans compte.`}<br>🛵 Livraison 3,90 € · <strong>offerte dès 25 € d'achat</strong></div>` : ""}
         ${corps}
         <p style="color:var(--muted);text-align:center;margin-top:44px;font-size:.9rem">
           Menu digital créé par <a href="/" style="font-weight:800;color:var(--orange)">Menu2Poche</a> · Prix et allergènes validés par le commerçant.</p>
