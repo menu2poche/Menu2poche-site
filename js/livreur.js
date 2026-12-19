@@ -39,6 +39,17 @@
     let arretChoisiId = null;
     let carteTournee = null; // { el, map, marqueurLivreur, marqueurs, lignes }
     let tourneeToken = 0;
+    // Mode guidage type GPS : zoom rue, instructions virage par
+    // virage OSRM, voix optionnelle. Vers l'arrêt choisi de la
+    // tournée (ou le premier) quand plusieurs livraisons en route.
+    const guidage = {
+      cmdId: null, etapeIdx: 1, derniereCleAnnonce: "",
+      dernierRecalculHorsRoute: 0,
+      // Voix activée par défaut (précision d'Amine), coupable via
+      // bouton visible, choix mémorisé sur l'appareil du livreur.
+      voix: localStorage.getItem("m2p_guidage_voix") !== "0",
+    };
+    let gpsPositionPrecedente = null;
 
     const cleSession = "m2p_livreur_" + slug;
     const connecte = () => localStorage.getItem(cleSession) === "1";
@@ -118,10 +129,36 @@
       if (gpsTimer) { clearTimeout(gpsTimer); gpsTimer = null; }
       gpsStatut = "inactif";
       gpsPartageVoulu = false;
+      if (window.speechSynthesis) { try { window.speechSynthesis.cancel(); } catch {} }
       relacherWakeLock();
     }
     function arreterGpsSiPlusRien() {
       if (!commandesEnRoute().length && gpsWatchId !== null) arreterGps();
+    }
+
+    // Cap (direction de marche) : heading GPS si fourni et en
+    // mouvement, sinon direction calculée depuis la position
+    // précédente si le livreur a bougé d'au moins 10 m.
+    function capGps(pos) {
+      const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      let cap = (pos.coords.heading != null && Number.isFinite(pos.coords.heading)
+        && (pos.coords.speed == null || pos.coords.speed > 0.8))
+        ? pos.coords.heading : null;
+      if (cap == null && gpsPositionPrecedente
+        && distanceM(gpsPositionPrecedente, p) >= 10) {
+        const rad = (d) => d * Math.PI / 180;
+        const y = Math.sin(rad(p.lng - gpsPositionPrecedente.lng)) * Math.cos(rad(p.lat));
+        const x = Math.cos(rad(gpsPositionPrecedente.lat)) * Math.sin(rad(p.lat))
+          - Math.sin(rad(gpsPositionPrecedente.lat)) * Math.cos(rad(p.lat))
+          * Math.cos(rad(p.lng - gpsPositionPrecedente.lng));
+        cap = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+      }
+      if (!gpsPositionPrecedente || distanceM(gpsPositionPrecedente, p) >= 10) {
+        gpsPositionPrecedente = p;
+      }
+      return cap != null ? Math.round(cap)
+        : (gpsDernierePosition && gpsDernierePosition.cap != null
+          ? gpsDernierePosition.cap : null);
     }
 
     function demarrerGps() {
@@ -144,6 +181,7 @@
             lat: pos.coords.latitude, lng: pos.coords.longitude,
             precision: Math.round(pos.coords.accuracy || 0),
             maj_a: new Date().toISOString(),
+            cap: capGps(pos),
           };
           envoyerPosition(premier);
           if (premier) rendre(); else majCartesPosition();
@@ -194,6 +232,7 @@
               lat: pos.coords.latitude, lng: pos.coords.longitude,
               precision: Math.round(pos.coords.accuracy || 0),
               maj_a: new Date().toISOString(),
+              cap: capGps(pos),
             };
             envoyerPosition(true);
             majCartesPosition();
@@ -225,6 +264,19 @@
         });
       }
       return leafletPromise;
+    }
+    // Fond de carte moderne : Plan IGN v2 (Géoplateforme IGN,
+    // gratuit sans clé, licence ouverte, attribution © IGN).
+    // Bâtiments discrets, rues nettes, noms lisibles en zoom rue.
+    // CARTO Voyager écarté : tuiles désormais avec filigrane
+    // « API KEY REQUIRED » sans clé (vérifié le 19/12/2026).
+    function fondCarteModerne(L) {
+      return L.tileLayer(
+        "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0"
+        + "&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&FORMAT=image/png"
+        + "&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}",
+        { maxZoom: 19, detectRetina: true,
+          attribution: '&copy; <a href="https://cartes.gouv.fr" target="_blank" rel="noopener">IGN</a> · itinéraire &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' });
     }
     const distanceM = (a, b) => {
       const R = 6371000, rad = (d) => d * Math.PI / 180;
@@ -264,7 +316,7 @@
     }
     // Itinéraire routier OSRM (gratuit, sans clé), recalculé au plus
     // toutes les 25 s et seulement si le livreur a bougé d'au moins 80 m.
-    async function calculerRoute(cmdId, force) {
+    async function calculerRoute(cmdId, force, resetEtapes) {
       const carte = cartesLivreur[cmdId];
       if (!carte || !carte.coordsClient || !gpsDernierePosition) return;
       const cache = routesCache[cmdId];
@@ -274,19 +326,31 @@
       }
       const o = gpsDernierePosition, d = carte.coordsClient;
       try {
-        const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${o.lng},${o.lat};${d.lng},${d.lat}?overview=full&geometries=geojson`);
+        const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${o.lng},${o.lat};${d.lng},${d.lat}?overview=full&geometries=geojson&steps=true`);
         const data = await r.json();
         const route = data && data.routes && data.routes[0];
         if (!route) throw new Error("pas de route");
+        // Instructions virage par virage OSRM (manœuvre + rue).
+        const etapes = ((route.legs && route.legs[0] && route.legs[0].steps) || [])
+          .map((s) => ({
+            lat: s.maneuver.location[1], lng: s.maneuver.location[0],
+            type: s.maneuver.type || "", modifier: s.maneuver.modifier || "",
+            sortie: s.maneuver.exit || null,
+            rue: s.name || "", distanceM: s.distance || 0, dureeS: s.duration || 0,
+          }));
         routesCache[cmdId] = {
           latlngs: route.geometry.coordinates.map(([lng, lat]) => [lat, lng]),
-          distanceM: route.distance, dureeS: route.duration,
+          distanceM: route.distance, dureeS: route.duration, etapes,
           origine: { lat: o.lat, lng: o.lng }, a: Date.now(),
         };
+        if (resetEtapes && guidage.cmdId === cmdId) {
+          guidage.etapeIdx = etapes.length > 1 ? 1 : 0;
+          guidage.derniereCleAnnonce = "";
+        }
       } catch {
         // Repli honnête : distance à vol d'oiseau, pas de tracé.
         routesCache[cmdId] = {
-          latlngs: null, distanceM: distanceM(o, d), dureeS: null,
+          latlngs: null, distanceM: distanceM(o, d), dureeS: null, etapes: [],
           origine: { lat: o.lat, lng: o.lng }, a: Date.now(), volOiseau: true,
         };
       }
@@ -300,15 +364,183 @@
       if (carte.ligneContour) { carte.ligneContour.remove(); carte.ligneContour = null; }
       if (cache.latlngs) {
         carte.ligneContour = window.L.polyline(cache.latlngs,
-          { color: "#ffffff", weight: 9, opacity: .85 }).addTo(carte.map);
+          { color: "#ffffff", weight: 12, opacity: .95, lineCap: "round", lineJoin: "round" }).addTo(carte.map);
         carte.ligneRoute = window.L.polyline(cache.latlngs,
-          { color: "#ff5a00", weight: 6, opacity: .95 }).addTo(carte.map);
+          { color: "#ff5a00", weight: 7, opacity: 1, lineCap: "round", lineJoin: "round" }).addTo(carte.map);
         carte.marqueurLivreur.bringToFront();
         if (carte.marqueurClient) carte.marqueurClient.bringToFront();
       }
       majInfoCarte(cmdId, cache.volOiseau
         ? `🧭 ${formatDistance(cache.distanceM)} à vol d'oiseau jusqu'au client (itinéraire routier indisponible)`
         : `🧭 ${formatDistance(cache.distanceM)} · ${formatDuree(cache.dureeS)} jusqu'au client`);
+      if (guidage.cmdId === cmdId) majGuidage();
+    }
+
+    // ----- Mode guidage type GPS -----
+    function instructionEtape(e) {
+      const rue = e.rue ? ` sur ${e.rue}` : "";
+      const m = e.modifier || "";
+      switch (e.type) {
+        case "depart": return { icone: "⬆️", texte: e.rue ? `Prenez ${e.rue}` : "Partez tout droit" };
+        case "arrive": return { icone: "🏁", texte: "Vous arrivez chez le client" };
+        case "roundabout": case "rotary":
+          return { icone: "⭕", texte: `Au rond-point, prenez la sortie ${e.sortie || ""}${rue}`.trim() };
+        case "fork":
+          return m.includes("left") ? { icone: "↖️", texte: `Gardez la gauche${rue}` }
+            : m.includes("right") ? { icone: "↗️", texte: `Gardez la droite${rue}` }
+            : { icone: "⬆️", texte: `Continuez tout droit${rue}` };
+        case "merge": return { icone: "↗️", texte: `Insérez-vous${rue}` };
+        case "on ramp": case "off ramp":
+          return m.includes("left") ? { icone: "↖️", texte: `Prenez la bretelle à gauche${rue}` }
+            : { icone: "↗️", texte: `Prenez la bretelle à droite${rue}` };
+        case "end of road":
+          return m.includes("left") ? { icone: "⬅️", texte: `Au bout de la rue, tournez à gauche${rue}` }
+            : { icone: "➡️", texte: `Au bout de la rue, tournez à droite${rue}` };
+        case "new name": case "continue":
+          return { icone: "⬆️", texte: e.rue ? `Continuez sur ${e.rue}` : "Continuez tout droit" };
+        default: // turn et autres
+          if (m === "uturn") return { icone: "↩️", texte: `Faites demi-tour${rue}` };
+          if (m === "sharp left") return { icone: "↙️", texte: `Tournez franchement à gauche${rue}` };
+          if (m === "sharp right") return { icone: "↘️", texte: `Tournez franchement à droite${rue}` };
+          if (m === "slight left") return { icone: "↖️", texte: `Serrez à gauche${rue}` };
+          if (m === "slight right") return { icone: "↗️", texte: `Serrez à droite${rue}` };
+          if (m === "left") return { icone: "⬅️", texte: `Tournez à gauche${rue}` };
+          if (m === "right") return { icone: "➡️", texte: `Tournez à droite${rue}` };
+          return { icone: "⬆️", texte: `Continuez tout droit${rue}` };
+      }
+    }
+    const formatDistanceGuidage = (m) => m < 1000
+      ? `${Math.max(10, Math.round(m / 10) * 10)} m`
+      : `${(m / 1000).toFixed(1).replace(".", ",")} km`;
+    function parler(texte) {
+      if (!guidage.voix || !window.speechSynthesis) return;
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(texte);
+        u.lang = "fr-FR"; u.rate = 1.02;
+        const voixFr = window.speechSynthesis.getVoices()
+          .find((v) => (v.lang || "").toLowerCase().startsWith("fr"));
+        if (voixFr) u.voice = voixFr;
+        window.speechSynthesis.speak(u);
+      } catch {}
+    }
+    // Distance du livreur au tracé (écart), en mètres, approximation
+    // locale suffisante à l'échelle d'une rue.
+    function ecartAuTrace(latlngs, p) {
+      if (!latlngs || latlngs.length < 2) return 0;
+      const kx = 111320 * Math.cos(p.lat * Math.PI / 180), ky = 110540;
+      const px = p.lng * kx, py = p.lat * ky;
+      let min = Infinity;
+      for (let i = 0; i < latlngs.length - 1; i++) {
+        const ax = latlngs[i][1] * kx, ay = latlngs[i][0] * ky;
+        const bx = latlngs[i + 1][1] * kx, by = latlngs[i + 1][0] * ky;
+        const dx = bx - ax, dy = by - ay;
+        const t = dx || dy
+          ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+          : 0;
+        const d = Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+        if (d < min) min = d;
+        if (min < 15) break;
+      }
+      return min;
+    }
+    function iconeFlecheGuidage() {
+      const cap = gpsDernierePosition && gpsDernierePosition.cap != null
+        ? gpsDernierePosition.cap : 0;
+      return window.L.divIcon({ className: "marqueur-guidage",
+        html: `<span style="transform:rotate(${cap}deg)">⬆</span>`,
+        iconSize: [48, 48], iconAnchor: [24, 24] });
+    }
+    function majGuidage() {
+      const cmdId = guidage.cmdId;
+      if (!cmdId || !gpsDernierePosition) return;
+      const carte = cartesLivreur[cmdId];
+      const bandeau = app.querySelector(`[data-guidage-bandeau="${cmdId}"]`);
+      if (!carte || !carte.el.isConnected) return;
+      // Zoom rue + suivi continu, flèche orientée selon le cap.
+      if (carte.map.getZoom() < 17) carte.map.setZoom(18);
+      carte.map.panTo([gpsDernierePosition.lat, gpsDernierePosition.lng],
+        { animate: true, duration: 0.6 });
+      carte.marqueurLivreur.setIcon(iconeFlecheGuidage());
+      const cache = routesCache[cmdId];
+      if (!cache || !cache.etapes || !cache.etapes.length) {
+        if (bandeau) {
+          bandeau.hidden = false;
+          bandeau.innerHTML = `<span class="guidage-fleche">🧭</span>
+            <span class="guidage-texte"><strong>Calcul de l'itinéraire…</strong>
+            <small>Instructions virage par virage en préparation</small></span>`;
+        }
+        calculerRoute(cmdId, true, true);
+        return;
+      }
+      // Écart important du tracé : recalcul (au plus toutes les 15 s).
+      if (cache.latlngs && ecartAuTrace(cache.latlngs, gpsDernierePosition) > 60
+        && Date.now() - guidage.dernierRecalculHorsRoute > 15000) {
+        guidage.dernierRecalculHorsRoute = Date.now();
+        if (bandeau) bandeau.querySelector(".guidage-texte strong").textContent =
+          "Recalcul de l'itinéraire…";
+        parler("Recalcul de l'itinéraire.");
+        calculerRoute(cmdId, true, true);
+        return;
+      }
+      const etapes = cache.etapes;
+      if (guidage.etapeIdx >= etapes.length) guidage.etapeIdx = etapes.length - 1;
+      // Passage auto à l'instruction suivante à l'approche du point.
+      let dist = distanceM(gpsDernierePosition, etapes[guidage.etapeIdx]);
+      const seuil = Math.max(30, (gpsDernierePosition.precision || 0) + 15);
+      while (guidage.etapeIdx < etapes.length - 1 && dist <= seuil) {
+        guidage.etapeIdx++;
+        dist = distanceM(gpsDernierePosition, etapes[guidage.etapeIdx]);
+      }
+      const etape = etapes[guidage.etapeIdx];
+      const instr = instructionEtape(etape);
+      // Distance restante décomptée en direct.
+      let restanteM = dist;
+      for (let i = guidage.etapeIdx; i < etapes.length; i++) restanteM += etapes[i].distanceM;
+      const restanteS = cache.distanceM > 0 && cache.dureeS
+        ? cache.dureeS * Math.min(1, restanteM / cache.distanceM) : null;
+      const arrive = etape.type === "arrive" && dist <= 60;
+      const textePrincipal = arrive ? instr.texte
+        : dist <= 60 ? instr.texte
+        : `Dans ${formatDistanceGuidage(dist)}, ${instr.texte.charAt(0).toLowerCase()}${instr.texte.slice(1)}`;
+      if (bandeau) {
+        bandeau.hidden = false;
+        bandeau.innerHTML = `<span class="guidage-fleche">${instr.icone}</span>
+          <span class="guidage-texte"><strong>${esc(textePrincipal)}</strong>
+          <small>${formatDistanceGuidage(restanteM)} restants${restanteS ? " · " + formatDuree(restanteS) : ""} jusqu'au client</small></span>`;
+      }
+      majInfoCarte(cmdId, `🧭 ${formatDistanceGuidage(restanteM)}${restanteS ? " · " + formatDuree(restanteS) : ""} jusqu'au client`);
+      // Voix : nouvelle manœuvre annoncée, rappel à l'approche (≤ 120 m).
+      const cle = cmdId + ":" + guidage.etapeIdx + ":" + (dist <= 120 ? "pres" : "loin");
+      if (cle !== guidage.derniereCleAnnonce) {
+        const premiere = !guidage.derniereCleAnnonce;
+        guidage.derniereCleAnnonce = cle;
+        if (!premiere || dist <= 300) parler(textePrincipal + ".");
+      }
+    }
+    function activerGuidage(cmdId) {
+      // Le clic sert de geste utilisateur pour débloquer la voix.
+      if (window.speechSynthesis) { try { window.speechSynthesis.getVoices(); } catch {} }
+      guidage.cmdId = cmdId;
+      guidage.etapeIdx = routesCache[cmdId] && routesCache[cmdId].etapes
+        && routesCache[cmdId].etapes.length > 1 ? 1 : 0;
+      guidage.derniereCleAnnonce = "";
+      suiviAutoParCmd[cmdId] = true;
+      arretChoisiId = cmdId;
+      rendre();
+      const bloc = app.querySelector(`[data-carte-bloc="${cmdId}"]`);
+      if (bloc) bloc.scrollIntoView({ block: "start" });
+      const carte = cartesLivreur[cmdId];
+      if (carte && gpsDernierePosition) {
+        carte.map.setView([gpsDernierePosition.lat, gpsDernierePosition.lng], 18);
+      }
+      calculerRoute(cmdId, true, true);
+      majGuidage();
+    }
+    function desactiverGuidage() {
+      guidage.cmdId = null;
+      if (window.speechSynthesis) { try { window.speechSynthesis.cancel(); } catch {} }
+      rendre();
     }
     // Position fraîche : déplace le marqueur sans re-rendre la page,
     // recentre si le suivi auto est actif, recalcule la route si besoin.
@@ -318,6 +550,7 @@
         const carte = cartesLivreur[cmdId];
         if (!carte.el.isConnected) continue;
         carte.marqueurLivreur.setLatLng([gpsDernierePosition.lat, gpsDernierePosition.lng]);
+        if (guidage.cmdId === cmdId) { majGuidage(); continue; }
         if (suiviAutoParCmd[cmdId] !== false
           && !carte.map.getBounds().pad(-0.22).contains([gpsDernierePosition.lat, gpsDernierePosition.lng])) {
           carte.map.panTo([gpsDernierePosition.lat, gpsDernierePosition.lng]);
@@ -418,15 +651,24 @@
       finally { tourneeCalculEnCours = null; }
     }
 
-    function choisirArret(cmdId) {
+    function choisirArret(cmdId, depuisUtilisateur) {
       arretChoisiId = cmdId;
+      // Guidage actif + arrêt touché par le livreur : le guidage
+      // bascule vers cet arrêt s'il est déjà en route.
+      if (depuisUtilisateur && guidage.cmdId && guidage.cmdId !== cmdId) {
+        const c = commandes.find((x) => x.id === cmdId);
+        if (c && metaLivraison(c) && metaLivraison(c).parti) {
+          activerGuidage(cmdId);
+          return;
+        }
+      }
       app.querySelectorAll("[data-arret]").forEach((b) =>
         b.classList.toggle("choisi", b.dataset.arret === cmdId));
       if (carteTournee) {
         for (const [id, ligne] of Object.entries(carteTournee.lignes)) {
           if (ligne) ligne.setStyle(id === cmdId
-            ? { color: "#ff5a00", weight: 8, opacity: 1 }
-            : { color: "#ffb37a", weight: 4, opacity: .75 });
+            ? { color: "#ff5a00", weight: 9, opacity: 1, lineCap: "round", lineJoin: "round" }
+            : { color: "#ffb37a", weight: 6, opacity: .85, lineCap: "round", lineJoin: "round" });
         }
         const marqueur = carteTournee.marqueurs[cmdId];
         if (marqueur) marqueur.openPopup();
@@ -449,7 +691,9 @@
         listeEl.innerHTML = `<p class="livreur-aide">🧭 Adresses introuvables sur la carte : suivez l'ordre des commandes ci-dessous.</p>`;
         return;
       }
-      if (!arretChoisiId || !tournee.ordre.includes(arretChoisiId)) {
+      if (guidage.cmdId && tournee.ordre.includes(guidage.cmdId)) {
+        arretChoisiId = guidage.cmdId;
+      } else if (!arretChoisiId || !tournee.ordre.includes(arretChoisiId)) {
         const enRoute = tournee.ordre.find((id) => {
           const c = commandes.find((x) => x.id === id);
           return c && metaLivraison(c).parti;
@@ -458,10 +702,7 @@
       }
       const map = L.map(el, { scrollWheelZoom: false })
         .setView([gpsDernierePosition.lat, gpsDernierePosition.lng], 14);
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
-      }).addTo(map);
+      fondCarteModerne(L).addTo(map);
       const iconeLivreur = L.divIcon({ className: "marqueur-carte",
         html: "<span>🛵</span>", iconSize: [40, 40], iconAnchor: [20, 20] });
       const marqueurLivreur = L.marker([gpsDernierePosition.lat, gpsDernierePosition.lng],
@@ -475,11 +716,11 @@
           html: `<span>${k + 1}</span>`, iconSize: [38, 38], iconAnchor: [19, 19] });
         marqueurs[id] = L.marker([co.lat, co.lng], { icon: icone }).addTo(map)
           .bindPopup(`<strong>Arrêt ${k + 1}</strong> — ${esc(liv ? (liv.nom || "") : "")}<br>${esc(liv ? [liv.adresse, liv.ville].filter(Boolean).join(", ") : "")}`);
-        marqueurs[id].on("click", () => choisirArret(id));
+        marqueurs[id].on("click", () => choisirArret(id, true));
         bornes.push([co.lat, co.lng]);
         const etape = tournee.etapes[id];
         lignes[id] = etape && etape.latlngs
-          ? L.polyline(etape.latlngs, { color: "#ffb37a", weight: 4, opacity: .75 }).addTo(map)
+          ? L.polyline(etape.latlngs, { color: "#ffb37a", weight: 6, opacity: .85, lineCap: "round", lineJoin: "round" }).addTo(map)
           : null;
       });
       carteTournee = { el, map, marqueurLivreur, marqueurs, lignes };
@@ -499,7 +740,7 @@
           </button>`;
         }).join("")}`;
       listeEl.querySelectorAll("[data-arret]").forEach((b) =>
-        b.addEventListener("click", () => choisirArret(b.dataset.arret)));
+        b.addEventListener("click", () => choisirArret(b.dataset.arret, true)));
       // Numéro d'arrêt aussi sur chaque carte commande ci-dessous.
       tournee.ordre.forEach((id, k) => {
         const badge = app.querySelector(`[data-arret-badge="${id}"]`);
@@ -523,11 +764,9 @@
         const liv = c && metaLivraison(c);
         if (!liv) continue;
         const map = L.map(el, { scrollWheelZoom: false })
-          .setView([gpsDernierePosition.lat, gpsDernierePosition.lng], 16);
-        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-          maxZoom: 19,
-          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
-        }).addTo(map);
+          .setView([gpsDernierePosition.lat, gpsDernierePosition.lng],
+            guidage.cmdId === cmdId ? 18 : 16);
+        fondCarteModerne(L).addTo(map);
         const icone = (emoji) => L.divIcon({ className: "marqueur-carte",
           html: `<span>${emoji}</span>`, iconSize: [40, 40], iconAnchor: [20, 20] });
         const marqueurLivreur = L.marker([gpsDernierePosition.lat, gpsDernierePosition.lng],
@@ -553,9 +792,16 @@
         carte.marqueurClient = L.marker([coordsClient.lat, coordsClient.lng],
           { icon: icone("🏠") }).addTo(map).bindPopup("Adresse du client");
         if (routesCache[cmdId]) dessinerRoute(cmdId);
-        map.fitBounds([[gpsDernierePosition.lat, gpsDernierePosition.lng],
-          [coordsClient.lat, coordsClient.lng]], { padding: [42, 42], maxZoom: 16 });
-        calculerRoute(cmdId, !routesCache[cmdId]);
+        if (guidage.cmdId === cmdId) {
+          map.setView([gpsDernierePosition.lat, gpsDernierePosition.lng], 18);
+          calculerRoute(cmdId, !(routesCache[cmdId] && routesCache[cmdId].etapes
+            && routesCache[cmdId].etapes.length), true);
+          majGuidage();
+        } else {
+          map.fitBounds([[gpsDernierePosition.lat, gpsDernierePosition.lng],
+            [coordsClient.lat, coordsClient.lng]], { padding: [42, 42], maxZoom: 16 });
+          calculerRoute(cmdId, !routesCache[cmdId]);
+        }
       }
     }
 
@@ -629,10 +875,16 @@
           ${tel ? `<a class="btn btn-blanc livreur-gros" href="tel:${esc(tel)}">📞 Appeler</a>` : ""}
           ${liv.parti ? "" : `<button class="btn btn-vert livreur-gros" data-partir="${c.id}">🛵 Je pars</button>`}
         </div>
-        ${liv.parti ? (gpsDernierePosition ? `<div class="livreur-carte-bloc" data-carte-bloc="${c.id}">
+        ${liv.parti ? (gpsDernierePosition ? `<div class="livreur-carte-bloc${guidage.cmdId === c.id ? " plein-ecran guidage-actif" : ""}" data-carte-bloc="${c.id}">
+          <div class="guidage-bandeau" data-guidage-bandeau="${c.id}" ${guidage.cmdId === c.id ? "" : "hidden"} role="status" aria-live="polite">
+            <span class="guidage-fleche">🧭</span>
+            <span class="guidage-texte"><strong>Mode guidage…</strong><small>Calcul de l'itinéraire</small></span>
+          </div>
           <div class="livreur-carte" data-carte-livreur="${c.id}" role="img"
             aria-label="Carte GPS intégrée : votre position et l'itinéraire jusqu'au client"></div>
           <div class="livreur-carte-controles">
+            <button class="livreur-carte-btn guidage-btn" type="button" data-guidage="${c.id}">${guidage.cmdId === c.id ? "✕ Quitter le guidage" : "🧭 Mode guidage"}</button>
+            <button class="livreur-carte-btn" type="button" data-voix-guidage aria-pressed="${guidage.voix}">${guidage.voix ? "🔊 Voix : oui" : "🔇 Voix : non"}</button>
             <button class="livreur-carte-btn" type="button" data-suivi-auto="${c.id}">🎯 Suivi auto : ${suiviAutoParCmd[c.id] === false ? "non" : "oui"}</button>
             <button class="livreur-carte-btn" type="button" data-plein-ecran="${c.id}">⛶ Plein écran</button>
           </div>
@@ -699,6 +951,7 @@
           <h2>🗺 Tournée optimisée — ${livraisons.length} livraisons</h2>
           <p class="livreur-aide">Ordre conseillé : la livraison la plus proche d'abord, puis la plus proche de celle-ci, et ainsi de suite. Toutes les commandes démarrées suivent votre position en direct chez chaque client.</p>
           ${aPartir.length ? `<button class="btn btn-vert livreur-gros" id="demarrer-tournee" style="width:100%">🛵 Démarrer toute la tournée (${aPartir.length} livraison${aPartir.length > 1 ? "s" : ""})</button>` : ""}
+          ${enRoute.length ? `<button class="btn btn-orange livreur-gros" id="guidage-tournee" style="width:100%;margin-top:10px">🧭 Mode guidage vers l'arrêt choisi</button>` : ""}
           ${gpsDernierePosition ? `<div class="livreur-carte tournee-carte" data-carte-tournee role="img" aria-label="Carte de la tournée : arrêts numérotés dans l'ordre conseillé"></div>
           <div data-tournee-liste><p class="livreur-aide">🧭 Calcul du parcours le plus court…</p></div>`
           : `<p class="livreur-aide">📍 Activez le GPS pour calculer l'ordre le plus court de vos arrêts.</p>
@@ -765,6 +1018,34 @@
         const carte = cartesLivreur[cmdId];
         if (carte) setTimeout(() => carte.map.invalidateSize(), 80);
       }));
+      app.querySelectorAll("[data-guidage]").forEach((b) => b.addEventListener("click", () => {
+        if (guidage.cmdId === b.dataset.guidage) desactiverGuidage();
+        else activerGuidage(b.dataset.guidage);
+      }));
+      app.querySelectorAll("[data-voix-guidage]").forEach((b) => b.addEventListener("click", () => {
+        guidage.voix = !guidage.voix;
+        localStorage.setItem("m2p_guidage_voix", guidage.voix ? "1" : "0");
+        if (!guidage.voix && window.speechSynthesis) {
+          try { window.speechSynthesis.cancel(); } catch {}
+        }
+        app.querySelectorAll("[data-voix-guidage]").forEach((x) => {
+          x.textContent = guidage.voix ? "🔊 Voix : oui" : "🔇 Voix : non";
+          x.setAttribute("aria-pressed", String(guidage.voix));
+        });
+        if (guidage.voix) {
+          guidage.derniereCleAnnonce = "";
+          parler("Guidage vocal activé.");
+          majGuidage();
+        }
+      }));
+      const btnGuidageTournee = app.querySelector("#guidage-tournee");
+      if (btnGuidageTournee) btnGuidageTournee.addEventListener("click", () => {
+        const cible = (arretChoisiId && commandesEnRoute().some((c) => c.id === arretChoisiId))
+          ? arretChoisiId
+          : (commandesEnRoute()[0] && commandesEnRoute()[0].id);
+        if (cible) activerGuidage(cible);
+        else toast("Démarrez d'abord une livraison pour lancer le guidage.");
+      });
       app.querySelectorAll("[data-code-remise]").forEach((inp) =>
         inp.addEventListener("input", () => {
           inp.value = inp.value.replace(/\D/g, "").slice(0, 6);
@@ -803,6 +1084,10 @@
             ? { ...l, parti: true, livree_a: new Date().toISOString(), code_valide: true,
                 gps: { statut: "termine" } } : l);
         await window.M2P.majCommande(c.id, { statut: "servie", lignes });
+        if (guidage.cmdId === c.id) {
+          guidage.cmdId = null;
+          if (window.speechSynthesis) { try { window.speechSynthesis.cancel(); } catch {} }
+        }
         delete saisies[c.id]; delete erreurs[c.id];
         commandes = await window.M2P.listerCommandes(slug);
         arreterGpsSiPlusRien();
