@@ -41,7 +41,7 @@
     function ouvrirChoixGPS(c) {
       const liv = metaLivraison(c);
       if (!liv) return;
-      const adresseComplete = [liv.adresse, liv.ville].filter(Boolean).join(", ");
+      const adresseComplete = [liv.adresse, [liv.code_postal, liv.ville].filter(Boolean).join(" ")].filter(Boolean).join(", ");
       if (!adresseComplete) return;
       const destination = encodeURIComponent(adresseComplete);
       const choix = [
@@ -93,7 +93,7 @@
         </div>
         <div class="livreur-adresse">
           <div class="livreur-nom">👤 ${esc(liv.nom || c.client_nom || "")}</div>
-          <button class="livreur-rue livreur-adresse-lien" type="button" data-gps="${c.id}" aria-label="Ouvrir l'adresse dans un GPS">📍 ${esc(liv.adresse || "")}<br>${esc(liv.ville || "")}<span class="livreur-gps-indice">Toucher pour ouvrir le GPS</span></button>
+          <button class="livreur-rue livreur-adresse-lien" type="button" data-gps="${c.id}" aria-label="Ouvrir l'adresse dans un GPS">📍 ${esc(liv.adresse || "")}<br>${esc(liv.code_postal || "")} ${esc(liv.ville || "")}<span class="livreur-gps-indice">Toucher pour ouvrir le GPS</span></button>
           ${liv.precisions ? `<div class="livreur-precisions">Précisions : ${esc(liv.precisions)}</div>` : ""}
           <div class="livreur-precisions">${payee ? "✅ Déjà payée en ligne" : "💶 À encaisser à la livraison"} · Frais de livraison : ${liv.frais_cents ? eur(liv.frais_cents) : "offerte"}</div>
         </div>
