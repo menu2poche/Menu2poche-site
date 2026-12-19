@@ -9,6 +9,15 @@
     // Valeurs saisies / erreurs conservées entre re-rendus temps réel.
     const saisies = {};
     const erreurs = {};
+    // Suivi GPS temps réel : watchPosition démarré au clic « Je pars »
+    // (autorisation navigateur), position envoyée ~toutes les 12 s
+    // dans la méta livraison, arrêt à la validation de la remise.
+    let gpsWatchId = null;
+    let gpsStatut = "inactif"; // inactif | attente | actif | refuse | indisponible
+    let gpsDernierePosition = null;
+    let gpsDernierEnvoi = 0;
+    let gpsTimer = null;
+    let gpsAutoTente = false;
 
     const cleSession = "m2p_livreur_" + slug;
     const connecte = () => localStorage.getItem(cleSession) === "1";
@@ -37,6 +46,104 @@
       });
       app.querySelector("#code").focus();
     }
+
+    const commandesEnRoute = () => commandes.filter((c) => {
+      const liv = metaLivraison(c);
+      return liv && liv.parti && c.statut === "prete";
+    });
+
+    // Écrit le patch GPS dans la méta livraison des commandes en route
+    // (relecture fraîche avant écriture pour ne rien écraser).
+    async function majGpsCommandes(gps) {
+      const fraiches = await window.M2P.listerCommandes(slug).catch(() => commandes);
+      commandes = fraiches;
+      for (const c of commandesEnRoute()) {
+        const lignes = (c.lignes || []).map((l) =>
+          l && l._meta === "livraison" ? { ...l, gps: { ...(l.gps || {}), ...gps } } : l);
+        await window.M2P.majCommande(c.id, { lignes }).catch(() => {});
+      }
+    }
+
+    async function envoyerPosition(force) {
+      if (!gpsDernierePosition || !commandesEnRoute().length) return;
+      const maintenant = Date.now();
+      if (!force && maintenant - gpsDernierEnvoi < 12000) {
+        if (!gpsTimer) gpsTimer = setTimeout(() => {
+          gpsTimer = null; envoyerPosition(true);
+        }, 12000 - (maintenant - gpsDernierEnvoi));
+        return;
+      }
+      gpsDernierEnvoi = maintenant;
+      await majGpsCommandes({ statut: "actif", ...gpsDernierePosition });
+    }
+
+    function arreterGps() {
+      if (gpsWatchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(gpsWatchId);
+      gpsWatchId = null;
+      if (gpsTimer) { clearTimeout(gpsTimer); gpsTimer = null; }
+      gpsStatut = "inactif";
+    }
+    function arreterGpsSiPlusRien() {
+      if (!commandesEnRoute().length && gpsWatchId !== null) arreterGps();
+    }
+
+    function demarrerGps() {
+      if (gpsWatchId !== null) return;
+      if (!navigator.geolocation) {
+        gpsStatut = "indisponible";
+        majGpsCommandes({ statut: "indisponible" });
+        toast("GPS indisponible sur cet appareil : le client suivra les étapes sans carte.");
+        rendre();
+        return;
+      }
+      gpsStatut = "attente";
+      gpsWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const premier = gpsStatut !== "actif";
+          gpsStatut = "actif";
+          gpsDernierePosition = {
+            lat: pos.coords.latitude, lng: pos.coords.longitude,
+            precision: Math.round(pos.coords.accuracy || 0),
+            maj_a: new Date().toISOString(),
+          };
+          envoyerPosition(premier);
+          if (premier) rendre();
+        },
+        (err) => {
+          if (err.code === 1) { // autorisation refusée
+            arreterGps();
+            gpsStatut = "refuse";
+            majGpsCommandes({ statut: "refuse" });
+            toast("GPS refusé : le client ne verra pas la carte en direct, mais les étapes du suivi fonctionnent.");
+            rendre();
+          } else {
+            gpsStatut = gpsDernierePosition ? "actif" : "indisponible";
+            if (!gpsDernierePosition) majGpsCommandes({ statut: "indisponible" });
+            rendre();
+          }
+        },
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+      rendre();
+    }
+
+    // Commande marquée partie par le commerçant : si l'autorisation GPS
+    // a déjà été accordée sur cet appareil, on démarre sans clic.
+    // Sinon le bandeau propose un bouton « Activer le suivi GPS ».
+    function verifierGpsAuto() {
+      if (gpsAutoTente || gpsWatchId !== null || !commandesEnRoute().length) return;
+      gpsAutoTente = true;
+      try {
+        navigator.permissions.query({ name: "geolocation" })
+          .then((p) => { if (p.state === "granted") demarrerGps(); })
+          .catch(() => {});
+      } catch {}
+    }
+
+    const signatureSansPosition = (cs) => JSON.stringify(cs.map((c) => ({
+      ...c,
+      lignes: (c.lignes || []).map((l) => l && l._meta === "livraison" && l.gps
+        ? { ...l, gps: { statut: l.gps.statut || "" } } : l),
+    })));
 
     function ouvrirChoixGPS(c) {
       const liv = metaLivraison(c);
@@ -107,6 +214,11 @@
           ${tel ? `<a class="btn btn-blanc livreur-gros" href="tel:${esc(tel)}">📞 Appeler</a>` : ""}
           ${liv.parti ? "" : `<button class="btn btn-vert livreur-gros" data-partir="${c.id}">🛵 Je pars</button>`}
         </div>
+        ${liv.parti ? `<p class="livreur-aide">${gpsStatut === "actif"
+          ? "📍 GPS actif : le client voit votre position en direct sur la carte. Gardez cette page ouverte pendant la livraison."
+          : gpsStatut === "refuse"
+          ? "📍 GPS refusé : le client suit les étapes sans carte. Vous pouvez réactiver le GPS dans les réglages du navigateur."
+          : "📍 Suivi GPS en attente d'autorisation ou de signal."}</p>` : ""}
         <div class="livreur-remise">
           <label for="code-${c.id}">🔑 Code de confirmation du client (6 chiffres)</label>
           <div class="livreur-remise-ligne">
@@ -146,6 +258,16 @@
           <div class="compteur"><div class="v">${enRoute.length}</div><div class="l">En cours de livraison</div></div>
           <div class="compteur"><div class="v">${livrees}</div><div class="l">Livrées aujourd'hui</div></div>
         </div>
+        ${enRoute.length ? `<div class="livreur-gps-bandeau">
+          <span>${gpsStatut === "actif"
+            ? "📍 <strong>GPS actif</strong> — le client voit votre position en direct. Gardez cette page ouverte, écran allumé si possible."
+            : gpsStatut === "refuse"
+            ? "📍 <strong>GPS refusé</strong> — le client suit les étapes sans carte en direct."
+            : gpsStatut === "indisponible"
+            ? "📍 <strong>GPS indisponible</strong> pour l'instant — le client suit les étapes sans carte."
+            : "📍 <strong>Suivi GPS</strong> — activez-le pour que le client voie votre position en direct, comme Uber Eats."}</span>
+          ${gpsStatut !== "actif" ? `<button class="btn btn-orange" id="activer-gps" style="padding:12px 18px">📍 Activer le suivi GPS</button>` : ""}
+        </div>` : ""}
         ${enPrep ? `<p style="color:#ffb37a;font-weight:700">⏱ ${enPrep} livraison${enPrep > 1 ? "s" : ""} encore en cuisine, elle${enPrep > 1 ? "s" : ""} apparaîtra${enPrep > 1 ? "ont" : ""} ici dès qu'elle${enPrep > 1 ? "s" : ""} sera prête.</p>` : ""}
         ${livraisons.length ? livraisons.map(carteLivraison).join("")
           : `<div class="vide"><p style="font-size:2.4rem;margin:0">🛵</p>
@@ -153,8 +275,12 @@
       </div>`;
 
       app.querySelector("#bouton-sortir").addEventListener("click", () => {
+        arreterGps();
         localStorage.removeItem(cleSession); rendre();
       });
+      const btnGps = app.querySelector("#activer-gps");
+      if (btnGps) btnGps.addEventListener("click", demarrerGps);
+      verifierGpsAuto();
       app.querySelectorAll("[data-gps]").forEach((b) => b.addEventListener("click", () => {
         const c = commandes.find((x) => x.id === b.dataset.gps);
         if (c) ouvrirChoixGPS(c);
@@ -167,11 +293,17 @@
       app.querySelectorAll("[data-partir]").forEach((b) => b.addEventListener("click", async () => {
         const c = commandes.find((x) => x.id === b.dataset.partir);
         if (!c) return;
+        demarrerGps(); // demande l'autorisation GPS dans le geste du clic
         const lignes = (c.lignes || []).map((l) =>
-          l && l._meta === "livraison" ? { ...l, parti: true, parti_a: new Date().toISOString() } : l);
+          l && l._meta === "livraison"
+            ? { ...l, parti: true, parti_a: new Date().toISOString(),
+                gps: { statut: gpsStatut === "actif" ? "actif" : "en_attente",
+                       ...(gpsDernierePosition || {}) } }
+            : l);
         await window.M2P.majCommande(c.id, { lignes });
         commandes = await window.M2P.listerCommandes(slug);
-        toast("C'est parti : le client voit « En cours de livraison » dans son suivi.");
+        envoyerPosition(true);
+        toast("C'est parti : le client voit « En cours de livraison » et votre position sur la carte.");
         rendre();
       }));
       app.querySelectorAll("[data-valider]").forEach((b) => b.addEventListener("click", async () => {
@@ -188,10 +320,12 @@
         }
         const lignes = (c.lignes || []).map((l) =>
           l && l._meta === "livraison"
-            ? { ...l, parti: true, livree_a: new Date().toISOString(), code_valide: true } : l);
+            ? { ...l, parti: true, livree_a: new Date().toISOString(), code_valide: true,
+                gps: { statut: "termine" } } : l);
         await window.M2P.majCommande(c.id, { statut: "servie", lignes });
         delete saisies[c.id]; delete erreurs[c.id];
         commandes = await window.M2P.listerCommandes(slug);
+        arreterGpsSiPlusRien();
         toast(`Commande ${c.numero || ""} livrée, merci !`);
         rendre();
       }));
@@ -210,9 +344,13 @@
       rendre();
     })();
 
-    return window.M2P.surCommandes(slug, (cs) => {
+    const desabonner = window.M2P.surCommandes(slug, (cs) => {
+      const avant = signatureSansPosition(commandes);
       commandes = cs;
-      if (commerce && connecte()) rendre();
+      arreterGpsSiPlusRien();
+      // Simple déplacement GPS : pas de re-rendu (saisie du code préservée).
+      if (commerce && connecte() && signatureSansPosition(cs) !== avant) rendre();
     });
+    return () => { desabonner(); arreterGps(); };
   };
 })();
