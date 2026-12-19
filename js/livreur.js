@@ -18,6 +18,12 @@
     let gpsDernierEnvoi = 0;
     let gpsTimer = null;
     let gpsAutoTente = false;
+    // Wake Lock : garde l'écran allumé pendant la course pour que la
+    // position continue à partir chez le client (si le navigateur
+    // le permet ; relâché automatiquement quand la page est cachée).
+    let wakeLock = null;
+    let wakeLockEnCours = false;
+    let gpsPartageVoulu = false; // partage demandé (clic ou auto accordé)
 
     const cleSession = "m2p_livreur_" + slug;
     const connecte = () => localStorage.getItem(cleSession) === "1";
@@ -77,17 +83,35 @@
       await majGpsCommandes({ statut: "actif", ...gpsDernierePosition });
     }
 
+    async function demanderWakeLock() {
+      if (!navigator.wakeLock || wakeLock || wakeLockEnCours || document.hidden) return;
+      wakeLockEnCours = true;
+      try {
+        wakeLock = await navigator.wakeLock.request("screen");
+        wakeLock.addEventListener("release", () => { wakeLock = null; });
+        if (commerce && connecte()) rendre(); // afficher « écran maintenu allumé »
+      } catch { wakeLock = null; }
+      wakeLockEnCours = false;
+    }
+    function relacherWakeLock() {
+      if (wakeLock) { try { wakeLock.release(); } catch {} wakeLock = null; }
+    }
+
     function arreterGps() {
       if (gpsWatchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(gpsWatchId);
       gpsWatchId = null;
       if (gpsTimer) { clearTimeout(gpsTimer); gpsTimer = null; }
       gpsStatut = "inactif";
+      gpsPartageVoulu = false;
+      relacherWakeLock();
     }
     function arreterGpsSiPlusRien() {
       if (!commandesEnRoute().length && gpsWatchId !== null) arreterGps();
     }
 
     function demarrerGps() {
+      gpsPartageVoulu = true;
+      demanderWakeLock();
       if (gpsWatchId !== null) return;
       if (!navigator.geolocation) {
         gpsStatut = "indisponible";
@@ -137,6 +161,29 @@
           .then((p) => { if (p.state === "granted") demarrerGps(); })
           .catch(() => {});
       } catch {}
+    }
+
+    // Au retour sur la page (après Waze / Google Maps / écran éteint) :
+    // re-demander le Wake Lock, relancer le partage si besoin et
+    // envoyer tout de suite une position fraîche au client.
+    function surVisibilite() {
+      if (document.hidden || !commandesEnRoute().length) return;
+      demanderWakeLock();
+      if (!gpsPartageVoulu || gpsStatut === "refuse") return;
+      if (gpsWatchId === null) demarrerGps();
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            gpsStatut = "actif";
+            gpsDernierePosition = {
+              lat: pos.coords.latitude, lng: pos.coords.longitude,
+              precision: Math.round(pos.coords.accuracy || 0),
+              maj_a: new Date().toISOString(),
+            };
+            envoyerPosition(true);
+          },
+          () => {}, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+      }
     }
 
     const signatureSansPosition = (cs) => JSON.stringify(cs.map((c) => ({
@@ -215,7 +262,7 @@
           ${liv.parti ? "" : `<button class="btn btn-vert livreur-gros" data-partir="${c.id}">🛵 Je pars</button>`}
         </div>
         ${liv.parti ? `<p class="livreur-aide">${gpsStatut === "actif"
-          ? "📍 GPS actif : le client voit votre position en direct sur la carte. Gardez cette page ouverte pendant la livraison."
+          ? "📍 GPS actif : le client voit votre position en direct sur la carte. Gardez cette page ouverte pendant la livraison pour que le client suive votre position."
           : gpsStatut === "refuse"
           ? "📍 GPS refusé : le client suit les étapes sans carte. Vous pouvez réactiver le GPS dans les réglages du navigateur."
           : "📍 Suivi GPS en attente d'autorisation ou de signal."}</p>` : ""}
@@ -260,7 +307,7 @@
         </div>
         ${enRoute.length ? `<div class="livreur-gps-bandeau">
           <span>${gpsStatut === "actif"
-            ? "📍 <strong>GPS actif</strong> — le client voit votre position en direct. Gardez cette page ouverte, écran allumé si possible."
+            ? `📍 <strong>GPS actif</strong> — le client voit votre position en direct${wakeLock ? " · écran maintenu allumé" : ""}. <strong>Gardez cette page ouverte pendant la livraison pour que le client suive votre position.</strong>`
             : gpsStatut === "refuse"
             ? "📍 <strong>GPS refusé</strong> — le client suit les étapes sans carte en direct."
             : gpsStatut === "indisponible"
@@ -280,6 +327,7 @@
       });
       const btnGps = app.querySelector("#activer-gps");
       if (btnGps) btnGps.addEventListener("click", demarrerGps);
+      if (enRoute.length && gpsWatchId !== null) demanderWakeLock();
       verifierGpsAuto();
       app.querySelectorAll("[data-gps]").forEach((b) => b.addEventListener("click", () => {
         const c = commandes.find((x) => x.id === b.dataset.gps);
@@ -351,6 +399,11 @@
       // Simple déplacement GPS : pas de re-rendu (saisie du code préservée).
       if (commerce && connecte() && signatureSansPosition(cs) !== avant) rendre();
     });
-    return () => { desabonner(); arreterGps(); };
+    document.addEventListener("visibilitychange", surVisibilite);
+    return () => {
+      desabonner();
+      document.removeEventListener("visibilitychange", surVisibilite);
+      arreterGps();
+    };
   };
 })();
