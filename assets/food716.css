@@ -216,3 +216,18 @@ body.f716 .tournee-badge{color:#ffb37a;font-weight:900}
 body.f716 .tournee-badge:empty{display:none}
 body.f716 .marqueur-arret{background:transparent;border:0}
 body.f716 .marqueur-arret span{display:flex;align-items:center;justify-content:center;width:38px;height:38px;font-size:1.15rem;font-weight:900;background:#ff5a00;color:#fff;border:2px solid #fff;border-radius:50%;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+
+/* Mode guidage GPS livreur : bandeau instruction + flèche cap. */
+body.f716 .guidage-bandeau{display:flex;align-items:center;gap:16px;background:linear-gradient(135deg,#ff6a00,#ff3d00);color:#fff;border-radius:16px 16px 0 0;padding:16px 18px;box-shadow:0 10px 28px rgba(255,70,0,.4)}
+body.f716 .guidage-bandeau[hidden]{display:none}
+body.f716 .guidage-fleche{flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:64px;height:64px;font-size:2.6rem;background:rgba(0,0,0,.28);border:2px solid rgba(255,255,255,.65);border-radius:18px;line-height:1}
+body.f716 .guidage-texte{display:flex;flex-direction:column;gap:3px;min-width:0}
+body.f716 .guidage-texte strong{font-size:clamp(1.25rem,5.4vw,1.7rem);line-height:1.18;font-weight:900}
+body.f716 .guidage-texte small{font-size:1rem;font-weight:800;color:#ffe3d1}
+body.f716 .livreur-carte-bloc.guidage-actif .livreur-carte{border-radius:0}
+body.f716 .livreur-carte-bloc.plein-ecran .guidage-bandeau{border-radius:0;padding-top:calc(14px + env(safe-area-inset-top))}
+body.f716 .livreur-carte-btn.guidage-btn{background:#ff5a00;border-color:#fff;font-size:1rem;padding:12px 16px}
+body.f716 .marqueur-guidage{background:transparent;border:0}
+body.f716 .marqueur-guidage span{display:flex;align-items:center;justify-content:center;width:48px;height:48px;font-size:30px;font-weight:900;color:#fff;background:#ff5a00;border:3px solid #fff;border-radius:50%;box-shadow:0 8px 22px rgba(0,0,0,.5);transition:transform .4s ease}
+body.f716 .marqueur-carte span{background:linear-gradient(145deg,#ff7a00,#ff3d00);border:3px solid #fff;box-shadow:0 8px 22px rgba(0,0,0,.45),0 0 0 6px rgba(255,90,0,.22)}
+body.f716 .livreur-carte,body.f716 .suivi-carte{background:#eef1ea}
