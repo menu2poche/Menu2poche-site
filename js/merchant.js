@@ -86,7 +86,8 @@
         ${liv ? `<div class="livraison-bloc">🛵 <strong>Livraison</strong> — ${esc(liv.nom || "")} · ${esc(liv.telephone || "")}<br>
           <strong>${esc(liv.adresse || "")}, ${esc(liv.ville || "")}</strong>
           ${liv.precisions ? `<br>Précisions : ${esc(liv.precisions)}` : ""}
-          <br><span style="opacity:.85">Frais de livraison : ${liv.frais_cents ? eur(liv.frais_cents) : "offerte (dès 25 €)"}${liv.parti ? " · Livreur parti" + (liv.parti_a ? " à " + heure(liv.parti_a) : "") : ""}</span></div>` : ""}
+          <br><span style="opacity:.85">Frais de livraison : ${liv.frais_cents ? eur(liv.frais_cents) : "offerte (dès 25 €)"}${liv.parti ? " · Livreur parti" + (liv.parti_a ? " à " + heure(liv.parti_a) : "") : ""}</span>
+          ${liv.code_confirmation ? `<br>🔑 Code de confirmation client : <strong style="font-size:1.15rem;letter-spacing:.12em">${esc(liv.code_confirmation)}</strong> <span style="opacity:.85">(si le client l'a perdu)</span>` : ""}</div>` : ""}
         ${metaFidelite(c) ? `<div class="prep-badge">⭐ Fidélité ${esc(metaFidelite(c).telephone || "")} : +${metaFidelite(c).points_gagnes || 0} point${(metaFidelite(c).points_gagnes || 0) > 1 ? "s" : ""}${metaFidelite(c).points_utilises ? ` · −${metaFidelite(c).points_utilises} points utilisés (−${eur(metaFidelite(c).reduction_cents || 0)})` : ""}</div>` : ""}
         <ul>${(c.lignes || []).filter((l) => !l._meta).map((l) => `<li><strong>${l.qte} × ${esc(l.nom)}</strong>
           ${l.options && l.options.length ? `<br><span style="color:var(--muted)">${esc(l.options.join(" · "))}</span>` : ""}
@@ -120,7 +121,7 @@
       modal.querySelectorAll("[data-minutes]").forEach((b) =>
         b.addEventListener("click", async () => {
           const minutes = Number(b.dataset.minutes);
-          const lignes = (c.lignes || []).filter((l) => !l._meta || l._meta === "livraison");
+          const lignes = (c.lignes || []).filter((l) => !l._meta || l._meta === "livraison" || l._meta === "fidelite");
           lignes.push({ _meta: "preparation", minutes, debut: new Date().toISOString() });
           fermerModal();
           await window.M2P.majCommande(c.id, { statut: "preparation", lignes });
