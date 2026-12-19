@@ -28,7 +28,7 @@
       .map((id) => commandes.find((c) => c.id === id)).filter(Boolean);
     let commandes = [];
     let suggestionVue = false;
-    // Carte GPS du livreur (Leaflet + OpenStreetMap, chargé à la demande).
+    // Carte GPS du livreur (Leaflet + fond Plan IGN, chargé à la demande).
     let carteSuivi = null; // { cmdId, el, map, marqueurLivreur, marqueurClient, coordsClient }
     let leafletPromise = null;
     const geocodages = {}; // adresse -> {lat,lng} | null | Promise
@@ -307,10 +307,14 @@
       if (!el.isConnected) return; // re-rendu entre-temps
       if (carteSuivi) { try { carteSuivi.map.remove(); } catch {} carteSuivi = null; }
       const map = L.map(el, { scrollWheelZoom: false }).setView([pos.lat, pos.lng], 15);
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
-      }).addTo(map);
+      // Fond moderne Plan IGN v2 (gratuit sans clé, attribution IGN).
+      L.tileLayer(
+        "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0"
+        + "&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&FORMAT=image/png"
+        + "&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}",
+        { maxZoom: 19, detectRetina: true,
+          attribution: '&copy; <a href="https://cartes.gouv.fr" target="_blank" rel="noopener">IGN</a>' }
+      ).addTo(map);
       const icone = (emoji) => L.divIcon({ className: "marqueur-carte",
         html: `<span>${emoji}</span>`, iconSize: [40, 40], iconAnchor: [20, 20] });
       const marqueurLivreur = L.marker([pos.lat, pos.lng], { icon: icone("🛵") })
