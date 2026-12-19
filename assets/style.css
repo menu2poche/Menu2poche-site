@@ -143,9 +143,16 @@ table.simple th{background:var(--gris);font-size:.85rem;text-transform:uppercase
 .code-input{width:100%;text-align:center;font-size:1.6rem;letter-spacing:.35em;font-weight:800;padding:16px;border:2px solid var(--gris2);border-radius:16px;margin:18px 0}
 .code-input:focus{outline:none;border-color:var(--orange)}
 .vide{text-align:center;color:var(--muted);padding:52px 20px;line-height:1.6}
-.suivi-etapes{display:flex;justify-content:space-between;margin:28px 0;position:relative}
+.suivi-etapes{display:flex;justify-content:space-between;gap:10px;margin:28px 0;position:relative}
 .suivi-etapes::before{content:"";position:absolute;top:17px;left:8%;right:8%;height:4px;background:var(--gris2);border-radius:4px}
-.etape{text-align:center;position:relative;flex:1;font-weight:700;font-size:.85rem;color:var(--muted)}
+.etape{text-align:center;position:relative;flex:1 1 0;min-width:0;padding:0 4px;font-weight:700;font-size:.76rem;line-height:1.3;color:var(--muted)}
+.etape-libelle{display:block;text-wrap:balance;overflow-wrap:break-word}
 .etape .rond{width:36px;height:36px;border-radius:50%;background:#fff;border:3px solid var(--gris2);margin:0 auto 8px;display:flex;align-items:center;justify-content:center;font-weight:800}
+@media(max-width:560px){
+.suivi-etapes{gap:5px}
+.suivi-etapes::before{top:15px}
+.etape{padding:0 2px;font-size:.66rem;line-height:1.28}
+.etape .rond{width:32px;height:32px;margin-bottom:7px;font-size:.82rem}
+}
 .etape.fait{color:var(--texte)}.etape.fait .rond{background:var(--orange);border-color:var(--orange);color:#fff}
 .qr-box{text-align:center}.qr-box canvas,.qr-box img{margin:0 auto}
