@@ -25,6 +25,14 @@
       "destination": "/"
     },
     {
+      "source": "/food-716-b",
+      "destination": "/"
+    },
+    {
+      "source": "/food-716-b/commercant",
+      "destination": "/"
+    },
+    {
       "source": "/garage-vollmer",
       "destination": "/"
     },

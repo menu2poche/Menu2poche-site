@@ -128,3 +128,5 @@ body.f716 .article.en-rupture img{filter:grayscale(1);opacity:.5}
 body.f716 .article.en-rupture h3,body.f716 .article.en-rupture p{opacity:.55}
 body.f716 .bandeau-rupture{position:absolute;left:0;right:0;top:42%;transform:translateY(-50%) rotate(-4deg);background:#dc2626;color:#fff;font-weight:900;text-align:center;padding:8px 4px;font-size:.95rem;letter-spacing:.02em;z-index:2}
 @media (max-width:640px){body.f716 .bandeau-rupture{top:50%;font-size:.85rem}}
+
+body.f716 .livraison-bloc{background:rgba(255,90,0,.12);border:1px solid #ff5a00;color:#ffd9c2;border-radius:14px;padding:12px 16px;line-height:1.55;margin:10px 0}

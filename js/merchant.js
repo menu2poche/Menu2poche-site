@@ -2,7 +2,7 @@
 // en direct, alerte sonore, file active, historique de la journée.
 (function () {
   window.VueCommercant = function (app, slug) {
-    if (slug === "food-716") document.body.classList.add("f716");
+    if (slug === "food-716" || slug === "food-716-b") document.body.classList.add("f716");
     let commerce = null;
     let commandes = [];
     let onglet = "file";
@@ -34,8 +34,10 @@
       return commandes.filter((c) => (c.created_at || "").slice(0, 10) === j);
     }
     const metaPrep = (c) => (c.lignes || []).find((l) => l && l._meta === "preparation") || null;
+    const metaLivraison = (c) => (c.lignes || []).find((l) => l && l._meta === "livraison") || null;
     const estPayee = (c) => c.paiement_statut === "payee_en_ligne" || c.paiement_statut === "payee_comptoir";
-    const terminee = (c) => (c.statut === "prete" || c.statut === "servie") && estPayee(c);
+    const terminee = (c) => c.statut === "servie" && estPayee(c)
+      || (c.statut === "prete" && estPayee(c) && !metaLivraison(c));
 
     function rendreCode(erreur) {
       app.innerHTML = `
@@ -63,19 +65,27 @@
     }
 
     function carteCommande(c) {
+      const liv = metaLivraison(c);
       const libStatut = { nouvelle: "Nouvelle", preparation: "En préparation", prete: "Prête", servie: "Servie", annulee: "Annulée" };
+      const libAffiche = liv && c.statut === "servie" ? "Livrée"
+        : liv && liv.parti && c.statut === "prete" ? "Livreur parti" : (libStatut[c.statut] || c.statut);
       return `<div class="commande ${c.statut === "nouvelle" ? "nouvelle" : ""}">
         ${c.type === "sur_place" && c.paiement_statut === "non_payee"
           ? `<div class="bandeau-nonpaye">COMMANDE À TABLE — NON PAYÉE · Table ${esc(c.table_numero)} · ${eur(c.total_cents)}</div>` : ""}
         <div class="entete">
           <strong style="font-size:1.15rem">${esc(c.numero || "")}</strong>
-          <span class="statut st-${esc(c.statut)}">${libStatut[c.statut] || esc(c.statut)}</span>
+          <span class="statut st-${esc(c.statut)}">${esc(libAffiche)}</span>
+          ${liv ? `<span class="badge-paye">🛵 LIVRAISON</span>` : ""}
           ${c.paiement_statut === "payee_en_ligne" ? `<span class="badge-paye">PAYÉE · ${esc(c.paiement_moyen || "en ligne")}</span>` : ""}
           ${c.paiement_statut === "payee_comptoir" ? `<span class="badge-paye">Payée au comptoir</span>` : ""}
-          <span style="color:var(--muted);font-weight:700">${heure(c.created_at)}${c.client_nom ? " · " + esc(c.client_nom) : ""}${c.type === "sur_place" ? " · Table " + esc(c.table_numero) : " · À emporter"}</span>
+          <span style="color:var(--muted);font-weight:700">${heure(c.created_at)}${c.client_nom ? " · " + esc(c.client_nom) : ""}${liv ? " · Livraison" : c.type === "sur_place" ? " · Table " + esc(c.table_numero) : " · À emporter"}</span>
           <strong style="font-size:1.15rem">${eur(c.total_cents)}</strong>
         </div>
         ${metaPrep(c) && c.statut === "preparation" ? `<div class="prep-badge">⏱ Prête dans environ ${metaPrep(c).minutes} min (annoncé au client)</div>` : ""}
+        ${liv ? `<div class="livraison-bloc">🛵 <strong>Livraison</strong> — ${esc(liv.nom || "")} · ${esc(liv.telephone || "")}<br>
+          <strong>${esc(liv.adresse || "")}, ${esc(liv.ville || "")}</strong>
+          ${liv.precisions ? `<br>Précisions : ${esc(liv.precisions)}` : ""}
+          <br><span style="opacity:.85">Frais de livraison : à confirmer${liv.parti ? " · Livreur parti" + (liv.parti_a ? " à " + heure(liv.parti_a) : "") : ""}</span></div>` : ""}
         <ul>${(c.lignes || []).filter((l) => !l._meta).map((l) => `<li><strong>${l.qte} × ${esc(l.nom)}</strong>
           ${l.options && l.options.length ? `<br><span style="color:var(--muted)">${esc(l.options.join(" · "))}</span>` : ""}
           ${l.sauces && l.sauces.length ? `<br><span style="color:var(--muted)">Sauces : ${esc(l.sauces.join(", "))}</span>` : ""}
@@ -84,7 +94,9 @@
         <div class="actions">
           ${c.statut === "nouvelle" ? `<button class="btn btn-orange" data-statut="${c.id}|preparation">Commencer la préparation</button>` : ""}
           ${c.statut === "preparation" ? `<button class="btn btn-vert" data-statut="${c.id}|prete">Marquer comme prête</button>` : ""}
-          ${c.statut === "prete" && estPayee(c) ? `<button class="btn btn-noir" data-statut="${c.id}|servie">Servie / récupérée</button>` : ""}
+          ${c.statut === "prete" && liv && !liv.parti ? `<button class="btn btn-orange" data-livreur="${c.id}">🛵 Le livreur est parti</button>` : ""}
+          ${c.statut === "prete" && liv && liv.parti ? `<button class="btn btn-noir" data-statut="${c.id}|servie">Livrée</button>` : ""}
+          ${c.statut === "prete" && estPayee(c) && !liv ? `<button class="btn btn-noir" data-statut="${c.id}|servie">Servie / récupérée</button>` : ""}
           ${c.type === "sur_place" && c.paiement_statut === "non_payee"
             ? `<button class="btn btn-vert" data-encaisser="${c.id}">Marquer comme payée au comptoir · ${eur(c.total_cents)}</button>` : ""}
           ${c.statut !== "annulee" && c.statut !== "servie"
@@ -106,7 +118,7 @@
       modal.querySelectorAll("[data-minutes]").forEach((b) =>
         b.addEventListener("click", async () => {
           const minutes = Number(b.dataset.minutes);
-          const lignes = (c.lignes || []).filter((l) => !l._meta);
+          const lignes = (c.lignes || []).filter((l) => !l._meta || l._meta === "livraison");
           lignes.push({ _meta: "preparation", minutes, debut: new Date().toISOString() });
           fermerModal();
           await window.M2P.majCommande(c.id, { statut: "preparation", lignes });
@@ -219,6 +231,16 @@
         if (statut === "annulee" && !confirm("Annuler cette commande ?")) return;
         await window.M2P.majCommande(id, { statut });
         commandes = await window.M2P.listerCommandes(slug);
+        rendre();
+      }));
+      app.querySelectorAll("[data-livreur]").forEach((b) => b.addEventListener("click", async () => {
+        const c = commandes.find((x) => x.id === b.dataset.livreur);
+        if (!c) return;
+        const lignes = (c.lignes || []).map((l) =>
+          l && l._meta === "livraison" ? { ...l, parti: true, parti_a: new Date().toISOString() } : l);
+        await window.M2P.majCommande(c.id, { lignes });
+        commandes = await window.M2P.listerCommandes(slug);
+        toast("Le livreur est parti : le client le voit dans son suivi.");
         rendre();
       }));
       app.querySelectorAll("[data-encaisser]").forEach((b) => b.addEventListener("click", async () => {

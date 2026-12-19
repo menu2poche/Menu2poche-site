@@ -2,10 +2,10 @@
 // commande payée en ligne (démo) ou à table, suivi en direct.
 (function () {
   window.VueClient = function (app, slug) {
-    if (slug === "food-716") document.body.classList.add("f716");
+    if (slug === "food-716" || slug === "food-716-b") document.body.classList.add("f716");
     let commerce = null;
     let panier = JSON.parse(localStorage.getItem("m2p_panier_" + slug) || "[]");
-    let catSel = slug === "food-716" ? null : "tout";
+    let catSel = (slug === "food-716" || slug === "food-716-b") ? null : "tout";
     let recherche = "";
     let suiviId = localStorage.getItem("m2p_suivi_" + slug) || null;
     let commandes = [];
@@ -22,7 +22,7 @@
       const cats = commerce.categories || [];
       const q = recherche.trim().toLowerCase();
       const suivi = commandes.find((c) => c.id === suiviId);
-      const est716 = slug === "food-716";
+      const est716 = slug === "food-716" || slug === "food-716-b";
 
       const carteArticle = (c, i) => `
             <button class="article ${i.rupture ? "en-rupture" : ""}" ${i.rupture ? "disabled" : `data-article="${esc(c.id)}|${esc(i.id)}"`}>
@@ -68,13 +68,13 @@
       <div class="f716-hero">
         <img src="${esc(commerce.hero || "/assets/food716/hero.jpg")}" alt="">
         <div class="f716-hero-contenu">
-          <h1 class="f716-titre">FOOD <span>716</span></h1>
+          <h1 class="f716-titre">FOOD <span>716${slug === "food-716-b" ? " B" : ""}</span></h1>
           <p class="f716-presentation">Burgers, tacos, sandwichs, pizzas et paninis faits maison à Belfort. Composez votre plat, choisissez vos sauces, puis payez en ligne — ou, si vous êtes sur place, commandez à table avec votre numéro de table et réglez au comptoir.</p>
           <div class="f716-recherche">
             <span aria-hidden="true">⌕</span>
             <input id="recherche" type="search" placeholder="Rechercher un plat, un ingrédient…" value="${esc(recherche)}" aria-label="Rechercher un plat">
           </div>
-          ${suivi ? `<button class="f716-suivi-bandeau" id="voir-suivi"><span class="point"></span><span>Commande ${esc(suivi.numero || "")} : ${{nouvelle:"Envoyée en cuisine",preparation:"En préparation",prete:"Prête à récupérer",servie:"Prête à récupérer",annulee:"Annulée"}[suivi.statut] || esc(suivi.statut)}<br>Cliquez ici pour suivre votre commande</span></button>` : ""}
+          ${suivi ? `<button class="f716-suivi-bandeau" id="voir-suivi"><span class="point"></span><span>Commande ${esc(suivi.numero || "")} : ${(() => { const liv = metaLivraison(suivi); if (liv && suivi.statut === "servie") return "Livrée"; if (liv && liv.parti) return "Le livreur est parti"; if (liv && suivi.statut === "prete") return "Prête, le livreur arrive"; return {nouvelle:"Envoyée en cuisine",preparation:"En préparation",prete:"Prête à récupérer",servie:"Prête à récupérer",annulee:"Annulée"}[suivi.statut] || esc(suivi.statut); })()}<br>Cliquez ici pour suivre votre commande</span></button>` : ""}
         </div>
       </div>`;
 
@@ -136,6 +136,8 @@
       });
     }
 
+    const metaLivraison = (c) => (c.lignes || []).find((l) => l && l._meta === "livraison") || null;
+
     function textePreparation(cmd) {
       if (cmd.statut !== "preparation") return "";
       const meta = (cmd.lignes || []).find((l) => l && l._meta === "preparation");
@@ -152,9 +154,14 @@
     }
 
     function blocSuivi(cmd) {
-      const etapes = ["nouvelle", "preparation", "prete"];
-      const libelles = { nouvelle: "Envoyée en cuisine", preparation: "En préparation", prete: "Prête" };
-      const idx = cmd.statut === "servie" ? 2 : etapes.indexOf(cmd.statut);
+      const liv = metaLivraison(cmd);
+      const etapes = liv ? ["nouvelle", "preparation", "prete", "livreur", "livree"]
+                         : ["nouvelle", "preparation", "prete"];
+      const libelles = { nouvelle: "Envoyée en cuisine", preparation: "En préparation", prete: "Prête",
+        livreur: "Le livreur est parti", livree: "Livrée" };
+      const idx = liv
+        ? (cmd.statut === "servie" ? 4 : cmd.statut === "prete" ? (liv.parti ? 3 : 2) : etapes.indexOf(cmd.statut))
+        : (cmd.statut === "servie" ? 2 : etapes.indexOf(cmd.statut));
       return `<div class="carte" style="margin-top:22px;border-color:var(--orange)">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
           <h3 style="margin:0">Commande ${esc(cmd.numero || "")} — ${eur(cmd.total_cents)}</h3>
@@ -165,7 +172,9 @@
           <div class="etape ${i <= idx ? "fait" : ""}"><div class="rond">${i <= idx ? "✓" : i + 1}</div>${libelles[e]}</div>`).join("")}
         </div>
         ${textePreparation(cmd)}
-        <p style="color:var(--muted);margin:0">${cmd.type === "sur_place"
+        <p style="color:var(--muted);margin:0">${liv
+          ? `🛵 Livraison : ${esc(liv.adresse)}, ${esc(liv.ville)} · ${cmd.statut === "servie" ? "Livrée, bon appétit !" : liv.parti ? "Le livreur est en route !" : "Payée en ligne (frais de livraison à confirmer)."}`
+          : cmd.type === "sur_place"
           ? `Table ${esc(cmd.table_numero)} · ${cmd.paiement_statut === "payee_comptoir" ? "Payée au comptoir, merci !" : "À régler au comptoir."}`
           : "Commande payée en ligne. Présentez votre numéro au comptoir."}</p>`}
       </div>`;
@@ -358,6 +367,18 @@
           <span>Total</span><span>${eur(totalPanier())}</span></div>
         <label class="champ">Votre prénom (optionnel)<input id="p-nom" autocomplete="name" placeholder="Pour vous appeler quand c'est prêt"></label>
         <button class="btn btn-orange" id="p-payer" style="width:100%;margin-bottom:12px">Commander et payer en ligne · ${eur(totalPanier())}</button>
+        ${slug === "food-716-b" ? `
+        <div style="border-top:2px solid var(--gris2);padding-top:18px;margin-bottom:18px">
+          <h3 style="margin:0 0 6px">🛵 Se faire livrer</h3>
+          <p style="color:var(--muted);margin:0 0 12px">Le livreur vous apporte votre commande. Frais de livraison : à confirmer (non inclus dans le total).</p>
+          <label class="champ">Votre nom *<input id="liv-nom" autocomplete="name" placeholder="Nom pour le livreur"></label>
+          <label class="champ">Téléphone *<input id="liv-tel" type="tel" autocomplete="tel" placeholder="06 12 34 56 78"></label>
+          <label class="champ">Adresse de livraison *<input id="liv-adresse" autocomplete="street-address" placeholder="12 rue des Lilas"></label>
+          <label class="champ">Ville *<input id="liv-ville" autocomplete="address-level2" placeholder="Belfort"></label>
+          <label class="champ">Précisions (optionnel)<input id="liv-precisions" placeholder="Étage, code, repère…"></label>
+          <div id="liv-erreur"></div>
+          <button class="btn btn-orange" id="p-livraison" style="width:100%">Se faire livrer · payer en ligne · ${eur(totalPanier())}</button>
+        </div>` : ""}
         <div style="border-top:2px solid var(--gris2);padding-top:18px">
           <h3 style="margin:0 0 6px">Vous mangez sur place ?</h3>
           <p style="color:var(--muted);margin:0 0 12px">Commandez depuis votre table, payez au comptoir.</p>
@@ -376,6 +397,19 @@
         sauverPanier(); ouvrirPanier();
       });
       modal.querySelector("#p-payer").addEventListener("click", () => ouvrirPaiement(modal.querySelector("#p-nom").value.trim()));
+      const btnLiv = modal.querySelector("#p-livraison");
+      if (btnLiv) btnLiv.addEventListener("click", () => {
+        const val = (id) => modal.querySelector("#" + id).value.trim();
+        const liv = { nom: val("liv-nom") || modal.querySelector("#p-nom").value.trim(),
+          telephone: val("liv-tel"), adresse: val("liv-adresse"),
+          ville: val("liv-ville"), precisions: val("liv-precisions") };
+        if (!liv.nom || !liv.telephone || !liv.adresse || !liv.ville) {
+          modal.querySelector("#liv-erreur").innerHTML =
+            `<div class="erreur">Pour la livraison, indiquez votre nom, votre téléphone, votre adresse et votre ville.</div>`;
+          return;
+        }
+        ouvrirPaiement(liv.nom, liv);
+      });
       modal.querySelector("#p-surplace").addEventListener("click", async () => {
         const table = modal.querySelector("#p-table").value.trim();
         if (!table) {
@@ -392,13 +426,14 @@
       });
     }
 
-    function ouvrirPaiement(nom) {
+    function ouvrirPaiement(nom, livraison) {
       const modal = ouvrirModal(`
         <button class="fermer" id="pay-fermer" aria-label="Fermer">×</button>
         <h2>Paiement</h2>
         <div class="bandeau-demo" style="border-radius:12px;margin:14px 0">Paiement de démonstration — aucun argent réel n'est débité. Le vrai paiement Stripe sera branché à la mise en service.</div>
         <div style="display:flex;justify-content:space-between;font-size:1.2rem;font-weight:800;margin:14px 0">
           <span>Total à payer</span><span>${eur(totalPanier())}</span></div>
+        ${livraison ? `<p style="color:var(--muted);margin:0 0 14px">🛵 Livraison : ${esc(livraison.adresse)}, ${esc(livraison.ville)} · Frais de livraison : à confirmer (non inclus).</p>` : ""}
         <button class="btn btn-noir" id="pay-apple" style="width:100%;margin-bottom:10px"> Apple Pay (démo)</button>
         <button class="btn btn-ghost" id="pay-google" style="width:100%;margin-bottom:20px">G Pay · Google Pay (démo)</button>
         <h3 style="margin:0 0 6px">Ou par carte bancaire (démo)</h3>
@@ -414,6 +449,7 @@
       const payer = (moyen) => envoyerCommande({
         type: "en_ligne", table_numero: null, client_nom: nom,
         paiement_statut: "payee_en_ligne", paiement_moyen: moyen,
+        livraison: livraison || null,
       });
       modal.querySelector("#pay-apple").addEventListener("click", () => payer("Apple Pay (démo)"));
       modal.querySelector("#pay-google").addEventListener("click", () => payer("Google Pay (démo)"));
@@ -430,10 +466,14 @@
     }
 
     async function envoyerCommande(partiel) {
+      const { livraison, ...reste } = partiel;
+      const lignes = livraison
+        ? [...panier, { _meta: "livraison", ...livraison, frais: "a_confirmer", parti: false }]
+        : panier;
       try {
         const cmd = await window.M2P.creerCommande({
-          commerce_slug: slug, lignes: panier, total_cents: totalPanier(),
-          statut: "nouvelle", ...partiel,
+          commerce_slug: slug, lignes, total_cents: totalPanier(),
+          statut: "nouvelle", ...reste,
         });
         panier = []; sauverPanier();
         suiviId = cmd.id; localStorage.setItem("m2p_suivi_" + slug, cmd.id);
@@ -444,7 +484,9 @@
             <h2>${cmd.type === "sur_place" ? "Commande envoyée en cuisine" : "Commande confirmée"}</h2>
             <p style="color:var(--muted);line-height:1.6">
               Numéro <strong style="color:var(--texte)">${esc(cmd.numero || "")}</strong> · ${eur(cmd.total_cents)}<br>
-              ${cmd.type === "sur_place"
+              ${livraison
+                ? `🛵 Livraison : ${esc(livraison.adresse)}, ${esc(livraison.ville)}.<br>Payée en ligne (démo) · frais de livraison à confirmer.`
+                : cmd.type === "sur_place"
                 ? `Table ${esc(cmd.table_numero)} · à régler au comptoir.`
                 : "Payée en ligne (démo). Présentez votre numéro au comptoir."}
             </p>

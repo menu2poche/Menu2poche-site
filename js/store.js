@@ -48,7 +48,10 @@
   }
   function seedDemo() {
     const commerces = lire(K.commerces, null);
-    if (!commerces || !commerces.length) ecrire(K.commerces, [commerceDemo()]);
+    if (!commerces || !commerces.length) {
+      const b = { ...commerceDemo(), id: "demo-food-716-b", slug: "food-716-b", nom: "Food 716 B" };
+      ecrire(K.commerces, [commerceDemo(), b]);
+    }
     if (!localStorage.getItem(K.commandes)) ecrire(K.commandes, []);
     if (!localStorage.getItem(K.devis)) ecrire(K.devis, []);
   }
@@ -125,7 +128,7 @@
           rupture: (commerce.ruptures || []).includes(a.slug),
         })),
       }));
-    } else if (slug === "food-716") {
+    } else if (slug === "food-716" || slug === "food-716-b") {
       // Repli : carte intégrée tant que le seed n'est pas exécuté.
       commerce.categories = window.FOOD716.categories;
     }
@@ -184,7 +187,7 @@
       const toutes = lire(K.commandes, []);
       const duJour = toutes.filter((c) => c.commerce_slug === cmd.commerce_slug
         && (c.created_at || "").slice(0, 10) === today());
-      const prefixe = cmd.commerce_slug === "food-716" ? "716" : "CMD";
+      const prefixe = cmd.commerce_slug === "food-716" ? "716" : cmd.commerce_slug === "food-716-b" ? "716B" : "CMD";
       const commande = normCommande({
         ...cmd, id: uid(),
         numero: prefixe + "-" + String(duJour.length + 1).padStart(3, "0"),
