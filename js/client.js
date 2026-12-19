@@ -7,7 +7,25 @@
     let panier = JSON.parse(localStorage.getItem("m2p_panier_" + slug) || "[]");
     let catSel = (slug === "food-716" || slug === "food-716-b") ? null : "tout";
     let recherche = "";
-    let suiviId = localStorage.getItem("m2p_suivi_" + slug) || null;
+    // Suivi multi-commandes : liste d'ids sur l'appareil (carrousel swipe),
+    // migration depuis l'ancien suivi unique m2p_suivi_<slug>.
+    let suiviIds = (() => {
+      try {
+        const liste = JSON.parse(localStorage.getItem("m2p_suivis_" + slug) || "[]");
+        if (Array.isArray(liste) && liste.length) return liste;
+      } catch {}
+      const ancien = localStorage.getItem("m2p_suivi_" + slug);
+      return ancien ? [ancien] : [];
+    })();
+    let suiviIndex = Math.max(0, suiviIds.length - 1);
+    const sauverSuivis = () => {
+      localStorage.setItem("m2p_suivis_" + slug, JSON.stringify(suiviIds));
+      if (suiviIds.length) localStorage.setItem("m2p_suivi_" + slug, suiviIds[suiviIds.length - 1]);
+      else localStorage.removeItem("m2p_suivi_" + slug);
+    };
+    // Commandes suivies encore présentes en base, dans l'ordre de passage.
+    const commandesSuivies = () => suiviIds
+      .map((id) => commandes.find((c) => c.id === id)).filter(Boolean);
     let commandes = [];
     let suggestionVue = false;
 
@@ -41,7 +59,10 @@
       if (!commerce) return;
       const cats = commerce.categories || [];
       const q = recherche.trim().toLowerCase();
-      const suivi = commandes.find((c) => c.id === suiviId);
+      const suivies = commandesSuivies();
+      if (suiviIndex >= suivies.length) suiviIndex = Math.max(0, suivies.length - 1);
+      const suivi = suivies[suiviIndex] || null;
+      const suiviRecent = suivies[suivies.length - 1] || null;
       const est716 = slug === "food-716" || slug === "food-716-b";
 
       const carteArticle = (c, i) => `
@@ -94,7 +115,7 @@
             <span aria-hidden="true">⌕</span>
             <input id="recherche" type="search" placeholder="Rechercher un plat, un ingrédient…" value="${esc(recherche)}" aria-label="Rechercher un plat">
           </div>
-          ${suivi ? `<button class="f716-suivi-bandeau" id="voir-suivi"><span class="point"></span><span>Commande ${esc(suivi.numero || "")} : ${(() => { const liv = metaLivraison(suivi); if (liv && suivi.statut === "servie") return "Livrée"; if (liv && liv.parti) return "En cours de livraison"; if (liv && suivi.statut === "prete") return "Prête, le livreur arrive"; return {nouvelle:"Envoyée en cuisine",preparation:"En préparation",prete:"Prête à récupérer",servie:"Prête à récupérer",annulee:"Annulée"}[suivi.statut] || esc(suivi.statut); })()}<br>Cliquez ici pour suivre votre commande</span></button>` : ""}
+          ${suiviRecent ? `<button class="f716-suivi-bandeau" id="voir-suivi"><span class="point"></span><span>Commande ${esc(suiviRecent.numero || "")} : ${(() => { const liv = metaLivraison(suiviRecent); if (liv && suiviRecent.statut === "servie") return "Livrée"; if (liv && liv.parti) return "En cours de livraison"; if (liv && suiviRecent.statut === "prete") return "Prête, le livreur arrive"; return {nouvelle:"Envoyée en cuisine",preparation:"En préparation",prete:"Prête à récupérer",servie:"Prête à récupérer",annulee:"Annulée"}[suiviRecent.statut] || esc(suiviRecent.statut); })()}<br>${suivies.length > 1 ? suivies.length + " commandes suivies · " : ""}Cliquez ici pour suivre vos commandes</span></button>` : ""}
         </div>
       </div>`;
 
@@ -114,8 +135,8 @@
         </div></div>
       </div>`}
       <div class="wrap ${est716 ? "f716-wrap" : ""}" style="padding-bottom:120px">
-        ${!est716 && suivi ? blocSuivi(suivi) : ""}
-        ${est716 && catSel && suivi ? blocSuivi(suivi) : ""}
+        ${!est716 && suivi ? blocSuivis() : ""}
+        ${est716 && catSel && suivi ? blocSuivis() : ""}
         ${!est716 ? `<input class="recherche" id="recherche" type="search" placeholder="Rechercher un plat, un burger, une pizza…" value="${esc(recherche)}">` : ""}
         ${slug === "food-716-b" ? `<div class="f716-infos-b">${normTel(fideliteTel).length >= 8
           ? `<span style="font-size:1.25rem;font-weight:900;color:#fff">⭐ Vous avez ${soldePoints(fideliteTel)} point${soldePoints(fideliteTel) > 1 ? "s" : ""}</span><br>1 point = 1 € offert, à utiliser dans votre panier.`
@@ -155,8 +176,38 @@
       if (vp) vp.addEventListener("click", ouvrirPanier);
       const fermerSuivi = app.querySelector("#fermer-suivi");
       if (fermerSuivi) fermerSuivi.addEventListener("click", () => {
-        suiviId = null; localStorage.removeItem("m2p_suivi_" + slug); rendre();
+        // Ferme uniquement la commande affichée, les autres restent suivies.
+        const suivies = commandesSuivies();
+        const cmd = suivies[suiviIndex];
+        if (cmd) suiviIds = suiviIds.filter((id) => id !== cmd.id);
+        suiviIndex = Math.max(0, Math.min(suiviIndex, commandesSuivies().length - 1));
+        sauverSuivis(); rendre();
       });
+      const allerSuivi = (i) => {
+        const n = commandesSuivies().length;
+        suiviIndex = Math.max(0, Math.min(n - 1, i));
+        rendre();
+      };
+      const prec = app.querySelector("#suivi-prec");
+      if (prec) prec.addEventListener("click", () => allerSuivi(suiviIndex - 1));
+      const suiv = app.querySelector("#suivi-suiv");
+      if (suiv) suiv.addEventListener("click", () => allerSuivi(suiviIndex + 1));
+      app.querySelectorAll("[data-suivi-index]").forEach((b) =>
+        b.addEventListener("click", () => allerSuivi(Number(b.dataset.suiviIndex))));
+      const carrousel = app.querySelector("#suivi-carrousel");
+      if (carrousel && commandesSuivies().length > 1) {
+        let departX = null;
+        carrousel.addEventListener("touchstart", (e) => {
+          departX = e.changedTouches[0].clientX;
+        }, { passive: true });
+        carrousel.addEventListener("touchend", (e) => {
+          if (departX === null) return;
+          const dx = e.changedTouches[0].clientX - departX;
+          departX = null;
+          if (Math.abs(dx) < 45) return;
+          allerSuivi(suiviIndex + (dx < 0 ? 1 : -1));
+        }, { passive: true });
+      }
     }
 
     const metaLivraison = (c) => (c.lignes || []).find((l) => l && l._meta === "livraison") || null;
@@ -176,8 +227,29 @@
       return `<p class="suivi-prep">⏱ ${texte}</p>`;
     }
 
+    // Carrousel de suivi : une carte par commande, swipe gauche/droite
+    // ou clic sur les traits indicateurs. Pas d'indicateurs si une seule.
+    function blocSuivis() {
+      const suivies = commandesSuivies();
+      if (!suivies.length) return "";
+      if (suiviIndex >= suivies.length) suiviIndex = suivies.length - 1;
+      const cmd = suivies[suiviIndex];
+      return `<div id="suivi-carrousel">
+        ${suivies.length > 1 ? `<div class="suivi-nav">
+          <button class="suivi-fleche" id="suivi-prec" aria-label="Commande précédente" ${suiviIndex === 0 ? "disabled" : ""}>‹</button>
+          <div class="suivi-traits">${suivies.map((c, i) =>
+            `<button class="suivi-trait ${i === suiviIndex ? "sel" : ""}" data-suivi-index="${i}"
+              aria-label="Commande ${i + 1} sur ${suivies.length} : ${esc(c.numero || "")}"></button>`).join("")}</div>
+          <button class="suivi-fleche" id="suivi-suiv" aria-label="Commande suivante" ${suiviIndex === suivies.length - 1 ? "disabled" : ""}>›</button>
+        </div>
+        <p class="suivi-compteur">Commande ${suiviIndex + 1} / ${suivies.length} · ${esc(cmd.numero || "")} — glissez pour changer de commande</p>` : ""}
+        ${blocSuivi(cmd)}
+      </div>`;
+    }
+
     function blocSuivi(cmd) {
       const liv = metaLivraison(cmd);
+      const terminee = cmd.statut === "servie" || cmd.statut === "annulee";
       const etapes = liv ? ["nouvelle", "preparation", "prete", "livreur", "livree"]
                          : ["nouvelle", "preparation", "prete"];
       const libelles = { nouvelle: "Envoyée en cuisine", preparation: "En préparation", prete: "Prête",
@@ -187,8 +259,8 @@
         : (cmd.statut === "servie" ? 2 : etapes.indexOf(cmd.statut));
       return `<div class="carte" style="margin-top:22px;border-color:var(--orange)">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
-          <h3 style="margin:0">Commande ${esc(cmd.numero || "")} — ${eur(cmd.total_cents)}</h3>
-          <button class="btn btn-ghost" id="fermer-suivi" style="padding:8px 16px">Masquer</button>
+          <h3 style="margin:0">Commande ${esc(cmd.numero || "")} — ${eur(cmd.total_cents)}${terminee ? ` <span class="suivi-terminee">${cmd.statut === "annulee" ? "Annulée" : liv ? "Livrée ✓" : "Terminée ✓"}</span>` : ""}</h3>
+          <button class="btn btn-ghost" id="fermer-suivi" style="padding:8px 16px">${terminee ? "Fermer" : "Masquer"}</button>
         </div>
         ${cmd.statut === "annulee" ? `<div class="erreur">Cette commande a été annulée. Merci de voir avec le comptoir.</div>` : `
         <div class="suivi-etapes">${etapes.map((e, i) => `
@@ -546,7 +618,9 @@
         });
         fideliteUtiliser = false;
         panier = []; sauverPanier();
-        suiviId = cmd.id; localStorage.setItem("m2p_suivi_" + slug, cmd.id);
+        if (!suiviIds.includes(cmd.id)) suiviIds.push(cmd.id);
+        suiviIndex = suiviIds.length - 1;
+        sauverSuivis();
         commandes = await window.M2P.listerCommandes(slug);
         const modal = ouvrirModal(`
           <div style="text-align:center;padding:14px 0">
@@ -591,8 +665,8 @@
 
     const desabonner = window.M2P.surCommandes(slug, (cs) => { commandes = cs; if (commerce) rendre(); });
     const minuteur = setInterval(() => {
-      const suivi = commandes.find((c) => c.id === suiviId);
-      if (commerce && suivi && suivi.statut === "preparation"
+      const suivi = commandesSuivies().find((c) => c.statut === "preparation");
+      if (commerce && suivi
         && !document.getElementById("modal-fond")
         && !(document.activeElement && document.activeElement.id === "recherche")) rendre();
     }, 30000);
