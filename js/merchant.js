@@ -84,7 +84,7 @@
         </div>
         ${metaPrep(c) && c.statut === "preparation" ? `<div class="prep-badge">⏱ Prête dans environ ${metaPrep(c).minutes} min (annoncé au client)</div>` : ""}
         ${liv ? `<div class="livraison-bloc">🛵 <strong>Livraison</strong> — ${esc(liv.nom || "")} · ${esc(liv.telephone || "")}<br>
-          <strong>${esc(liv.adresse || "")}, ${esc(liv.ville || "")}</strong>
+          <strong>${esc(liv.adresse || "")}, ${esc(liv.code_postal || "")} ${esc(liv.ville || "")}</strong>
           ${liv.precisions ? `<br>Précisions : ${esc(liv.precisions)}` : ""}
           <br><span style="opacity:.85">Frais de livraison : ${liv.frais_cents ? eur(liv.frais_cents) : "offerte (dès 25 €)"}${liv.parti ? " · Livreur parti" + (liv.parti_a ? " à " + heure(liv.parti_a) : "") : ""}</span>
           ${liv.code_confirmation ? `<br>🔑 Code de confirmation client : <strong style="font-size:1.15rem;letter-spacing:.12em">${esc(liv.code_confirmation)}</strong> <span style="opacity:.85">(si le client l'a perdu)</span>` : ""}</div>` : ""}
