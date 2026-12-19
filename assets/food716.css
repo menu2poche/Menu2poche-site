@@ -160,6 +160,15 @@ body.f716 .livreur-remise-ligne{display:flex;gap:10px;flex-wrap:wrap}
 body.f716 .livreur-code-input{flex:1;min-width:160px;text-align:center;font-size:1.7rem;letter-spacing:.3em;font-weight:900;padding:12px;border:2px solid #333;border-radius:16px;background:#171717;color:#fff}
 body.f716 .livreur-code-input:focus{outline:none;border-color:#ff5a00}
 body.f716 .livreur-aide{color:#c9c9cf;margin:10px 0 0}
+body.f716 .livreur-adresse-lien{display:block;width:100%;padding:0;border:0;background:none;font:inherit;text-align:left;cursor:pointer}
+body.f716 .livreur-adresse-lien:active{opacity:.75}
+body.f716 .livreur-gps-indice{display:block;margin-top:5px;color:#ff8a2a;font-size:.88rem;font-weight:800;text-decoration:underline;text-underline-offset:3px}
+body.f716 .gps-fond{z-index:120}
+body.f716 .gps-modal{max-width:480px}
+body.f716 .gps-adresse{font-size:1.08rem;font-weight:800;line-height:1.45}
+body.f716 .gps-choix{display:grid;gap:12px;margin:20px 0 14px}
+body.f716 .gps-option{display:block;padding:17px 18px;font-size:1.08rem;text-align:center;text-decoration:none}
+body.f716 .gps-annuler{width:100%;padding:14px 18px}
 
 /* Suivi multi-commandes : carrousel swipe + traits indicateurs. */
 body.f716 .suivi-nav{display:flex;align-items:center;gap:12px;margin-top:22px}
