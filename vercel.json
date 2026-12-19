@@ -33,6 +33,10 @@
       "destination": "/"
     },
     {
+      "source": "/food-716-b/livreur",
+      "destination": "/"
+    },
+    {
       "source": "/garage-vollmer",
       "destination": "/"
     },
