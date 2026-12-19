@@ -24,6 +24,14 @@
     let wakeLock = null;
     let wakeLockEnCours = false;
     let gpsPartageVoulu = false; // partage demandé (clic ou auto accordé)
+    // Carte GPS intégrée (Leaflet + OpenStreetMap + itinéraire OSRM)
+    // dans chaque livraison en cours : le livreur n'a pas besoin de
+    // quitter la page, donc le partage de position reste actif.
+    let leafletPromise = null;
+    const cartesLivreur = {}; // cmdId -> { el, map, marqueurLivreur, marqueurClient, coordsClient, ligneRoute, ligneContour }
+    const suiviAutoParCmd = {}; // cmdId -> bool (recentrage auto)
+    const geocodages = {}; // adresse -> coords | null | Promise
+    const routesCache = {}; // cmdId -> { latlngs, distanceM, dureeS, origine, a }
 
     const cleSession = "m2p_livreur_" + slug;
     const connecte = () => localStorage.getItem(cleSession) === "1";
@@ -131,7 +139,7 @@
             maj_a: new Date().toISOString(),
           };
           envoyerPosition(premier);
-          if (premier) rendre();
+          if (premier) rendre(); else majCartesPosition();
         },
         (err) => {
           if (err.code === 1) { // autorisation refusée
@@ -181,6 +189,7 @@
               maj_a: new Date().toISOString(),
             };
             envoyerPosition(true);
+            majCartesPosition();
           },
           () => {}, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
       }
@@ -191,6 +200,181 @@
       lignes: (c.lignes || []).map((l) => l && l._meta === "livraison" && l.gps
         ? { ...l, gps: { statut: l.gps.statut || "" } } : l),
     })));
+
+    // ----- Carte GPS intégrée à la page livreur -----
+    function chargerLeaflet() {
+      if (window.L) return Promise.resolve(window.L);
+      if (!leafletPromise) {
+        leafletPromise = new Promise((resolve, reject) => {
+          const css = document.createElement("link");
+          css.rel = "stylesheet";
+          css.href = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css";
+          document.head.appendChild(css);
+          const js = document.createElement("script");
+          js.src = "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js";
+          js.onload = () => resolve(window.L);
+          js.onerror = () => { leafletPromise = null; reject(new Error("Leaflet indisponible")); };
+          document.head.appendChild(js);
+        });
+      }
+      return leafletPromise;
+    }
+    const distanceM = (a, b) => {
+      const R = 6371000, rad = (d) => d * Math.PI / 180;
+      const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+      const h = Math.sin(dLat / 2) ** 2
+        + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+      return 2 * R * Math.asin(Math.sqrt(h));
+    };
+    const formatDistance = (m) => m < 1000
+      ? `${Math.max(50, Math.round(m / 50) * 50)} m`
+      : `${(m / 1000).toFixed(1).replace(".", ",")} km`;
+    const formatDuree = (s) => {
+      const min = Math.max(1, Math.round(s / 60));
+      return min < 60 ? `environ ${min} min`
+        : `environ ${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")}`;
+    };
+    function geocoderAdresse(liv) {
+      const adresse = [liv.adresse, liv.code_postal, liv.ville].filter(Boolean).join(", ");
+      if (!adresse) return Promise.resolve(null);
+      if (adresse in geocodages) return Promise.resolve(geocodages[adresse]);
+      const p = fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=fr&q="
+          + encodeURIComponent(adresse))
+        .then((r) => r.json())
+        .then((res) => {
+          const coords = res && res[0]
+            ? { lat: parseFloat(res[0].lat), lng: parseFloat(res[0].lon) } : null;
+          geocodages[adresse] = coords && Number.isFinite(coords.lat) ? coords : null;
+          return geocodages[adresse];
+        })
+        .catch(() => { geocodages[adresse] = null; return null; });
+      geocodages[adresse] = p;
+      return p;
+    }
+    function majInfoCarte(cmdId, texte) {
+      const el = app.querySelector(`[data-carte-info="${cmdId}"]`);
+      if (el) el.textContent = texte;
+    }
+    // Itinéraire routier OSRM (gratuit, sans clé), recalculé au plus
+    // toutes les 25 s et seulement si le livreur a bougé d'au moins 80 m.
+    async function calculerRoute(cmdId, force) {
+      const carte = cartesLivreur[cmdId];
+      if (!carte || !carte.coordsClient || !gpsDernierePosition) return;
+      const cache = routesCache[cmdId];
+      if (!force && cache) {
+        if (Date.now() - cache.a < 25000) return;
+        if (distanceM(cache.origine, gpsDernierePosition) < 80) return;
+      }
+      const o = gpsDernierePosition, d = carte.coordsClient;
+      try {
+        const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${o.lng},${o.lat};${d.lng},${d.lat}?overview=full&geometries=geojson`);
+        const data = await r.json();
+        const route = data && data.routes && data.routes[0];
+        if (!route) throw new Error("pas de route");
+        routesCache[cmdId] = {
+          latlngs: route.geometry.coordinates.map(([lng, lat]) => [lat, lng]),
+          distanceM: route.distance, dureeS: route.duration,
+          origine: { lat: o.lat, lng: o.lng }, a: Date.now(),
+        };
+      } catch {
+        // Repli honnête : distance à vol d'oiseau, pas de tracé.
+        routesCache[cmdId] = {
+          latlngs: null, distanceM: distanceM(o, d), dureeS: null,
+          origine: { lat: o.lat, lng: o.lng }, a: Date.now(), volOiseau: true,
+        };
+      }
+      dessinerRoute(cmdId);
+    }
+    function dessinerRoute(cmdId) {
+      const carte = cartesLivreur[cmdId];
+      const cache = routesCache[cmdId];
+      if (!carte || !cache || !carte.el.isConnected) return;
+      if (carte.ligneRoute) { carte.ligneRoute.remove(); carte.ligneRoute = null; }
+      if (carte.ligneContour) { carte.ligneContour.remove(); carte.ligneContour = null; }
+      if (cache.latlngs) {
+        carte.ligneContour = window.L.polyline(cache.latlngs,
+          { color: "#ffffff", weight: 9, opacity: .85 }).addTo(carte.map);
+        carte.ligneRoute = window.L.polyline(cache.latlngs,
+          { color: "#ff5a00", weight: 6, opacity: .95 }).addTo(carte.map);
+        carte.marqueurLivreur.bringToFront();
+        if (carte.marqueurClient) carte.marqueurClient.bringToFront();
+      }
+      majInfoCarte(cmdId, cache.volOiseau
+        ? `🧭 ${formatDistance(cache.distanceM)} à vol d'oiseau jusqu'au client (itinéraire routier indisponible)`
+        : `🧭 ${formatDistance(cache.distanceM)} · ${formatDuree(cache.dureeS)} jusqu'au client`);
+    }
+    // Position fraîche : déplace le marqueur sans re-rendre la page,
+    // recentre si le suivi auto est actif, recalcule la route si besoin.
+    function majCartesPosition() {
+      if (!gpsDernierePosition) return;
+      for (const cmdId of Object.keys(cartesLivreur)) {
+        const carte = cartesLivreur[cmdId];
+        if (!carte.el.isConnected) continue;
+        carte.marqueurLivreur.setLatLng([gpsDernierePosition.lat, gpsDernierePosition.lng]);
+        if (suiviAutoParCmd[cmdId] !== false
+          && !carte.map.getBounds().pad(-0.22).contains([gpsDernierePosition.lat, gpsDernierePosition.lng])) {
+          carte.map.panTo([gpsDernierePosition.lat, gpsDernierePosition.lng]);
+        }
+        calculerRoute(cmdId, false);
+      }
+    }
+    function detruireCartes() {
+      for (const cmdId of Object.keys(cartesLivreur)) {
+        try { cartesLivreur[cmdId].map.remove(); } catch {}
+        delete cartesLivreur[cmdId];
+      }
+    }
+    async function initialiserCartesLivreur() {
+      const els = app.querySelectorAll("[data-carte-livreur]");
+      if (!els.length || !gpsDernierePosition) return;
+      let L;
+      try { L = await chargerLeaflet(); } catch {
+        els.forEach((el) => majInfoCarte(el.dataset.carteLivreur,
+          "🧭 Carte indisponible (connexion) : utilisez le bouton Itinéraire ci-dessous."));
+        return;
+      }
+      for (const el of els) {
+        const cmdId = el.dataset.carteLivreur;
+        if (!el.isConnected || cartesLivreur[cmdId]) continue;
+        const c = commandes.find((x) => x.id === cmdId);
+        const liv = c && metaLivraison(c);
+        if (!liv) continue;
+        const map = L.map(el, { scrollWheelZoom: false })
+          .setView([gpsDernierePosition.lat, gpsDernierePosition.lng], 16);
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 19,
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+        }).addTo(map);
+        const icone = (emoji) => L.divIcon({ className: "marqueur-carte",
+          html: `<span>${emoji}</span>`, iconSize: [40, 40], iconAnchor: [20, 20] });
+        const marqueurLivreur = L.marker([gpsDernierePosition.lat, gpsDernierePosition.lng],
+          { icon: icone("🛵") }).addTo(map).bindPopup("Vous");
+        cartesLivreur[cmdId] = { el, map, marqueurLivreur, marqueurClient: null,
+          coordsClient: null, ligneRoute: null, ligneContour: null };
+        if (suiviAutoParCmd[cmdId] === undefined) suiviAutoParCmd[cmdId] = true;
+        // Le livreur déplace la carte à la main : on coupe le suivi auto.
+        map.on("dragstart", () => {
+          suiviAutoParCmd[cmdId] = false;
+          const btn = app.querySelector(`[data-suivi-auto="${cmdId}"]`);
+          if (btn) btn.textContent = "🎯 Suivi auto : non";
+        });
+        setTimeout(() => map.invalidateSize(), 60);
+        const coordsClient = await geocoderAdresse(liv);
+        const carte = cartesLivreur[cmdId];
+        if (!carte || carte.el !== el || !el.isConnected) continue;
+        if (!coordsClient) {
+          majInfoCarte(cmdId, "🧭 Adresse du client introuvable sur la carte : utilisez le bouton Itinéraire ci-dessous.");
+          continue;
+        }
+        carte.coordsClient = coordsClient;
+        carte.marqueurClient = L.marker([coordsClient.lat, coordsClient.lng],
+          { icon: icone("🏠") }).addTo(map).bindPopup("Adresse du client");
+        if (routesCache[cmdId]) dessinerRoute(cmdId);
+        map.fitBounds([[gpsDernierePosition.lat, gpsDernierePosition.lng],
+          [coordsClient.lat, coordsClient.lng]], { padding: [42, 42], maxZoom: 16 });
+        calculerRoute(cmdId, !routesCache[cmdId]);
+      }
+    }
 
     function ouvrirChoixGPS(c) {
       const liv = metaLivraison(c);
@@ -261,6 +445,17 @@
           ${tel ? `<a class="btn btn-blanc livreur-gros" href="tel:${esc(tel)}">📞 Appeler</a>` : ""}
           ${liv.parti ? "" : `<button class="btn btn-vert livreur-gros" data-partir="${c.id}">🛵 Je pars</button>`}
         </div>
+        ${liv.parti ? (gpsDernierePosition ? `<div class="livreur-carte-bloc" data-carte-bloc="${c.id}">
+          <div class="livreur-carte" data-carte-livreur="${c.id}" role="img"
+            aria-label="Carte GPS intégrée : votre position et l'itinéraire jusqu'au client"></div>
+          <div class="livreur-carte-controles">
+            <button class="livreur-carte-btn" type="button" data-suivi-auto="${c.id}">🎯 Suivi auto : ${suiviAutoParCmd[c.id] === false ? "non" : "oui"}</button>
+            <button class="livreur-carte-btn" type="button" data-plein-ecran="${c.id}">⛶ Plein écran</button>
+          </div>
+          <p class="livreur-carte-info" data-carte-info="${c.id}">🧭 Calcul de l'itinéraire jusqu'au client…</p>
+        </div>` : `<p class="livreur-aide">🧭 ${gpsStatut === "refuse"
+          ? "GPS refusé : pas de carte intégrée, utilisez le bouton Itinéraire ci-dessus."
+          : "Carte GPS intégrée en attente de votre position…"}</p>`) : ""}
         ${liv.parti ? `<p class="livreur-aide">${gpsStatut === "actif"
           ? "📍 GPS actif : le client voit votre position en direct sur la carte. Gardez cette page ouverte pendant la livraison pour que le client suive votre position."
           : gpsStatut === "refuse"
@@ -292,6 +487,7 @@
       const enPrep = duJour.filter((c) => metaLivraison(c)
         && (c.statut === "nouvelle" || c.statut === "preparation")).length;
 
+      detruireCartes();
       app.innerHTML = `
       ${bandeauDemo()}
       <div class="topbar"><div class="wrap">
@@ -332,6 +528,25 @@
       app.querySelectorAll("[data-gps]").forEach((b) => b.addEventListener("click", () => {
         const c = commandes.find((x) => x.id === b.dataset.gps);
         if (c) ouvrirChoixGPS(c);
+      }));
+      initialiserCartesLivreur();
+      app.querySelectorAll("[data-suivi-auto]").forEach((b) => b.addEventListener("click", () => {
+        const cmdId = b.dataset.suiviAuto;
+        suiviAutoParCmd[cmdId] = suiviAutoParCmd[cmdId] === false;
+        b.textContent = `🎯 Suivi auto : ${suiviAutoParCmd[cmdId] ? "oui" : "non"}`;
+        const carte = cartesLivreur[cmdId];
+        if (suiviAutoParCmd[cmdId] && carte && gpsDernierePosition) {
+          carte.map.panTo([gpsDernierePosition.lat, gpsDernierePosition.lng]);
+        }
+      }));
+      app.querySelectorAll("[data-plein-ecran]").forEach((b) => b.addEventListener("click", () => {
+        const cmdId = b.dataset.pleinEcran;
+        const bloc = app.querySelector(`[data-carte-bloc="${cmdId}"]`);
+        if (!bloc) return;
+        const actif = bloc.classList.toggle("plein-ecran");
+        b.textContent = actif ? "✕ Fermer" : "⛶ Plein écran";
+        const carte = cartesLivreur[cmdId];
+        if (carte) setTimeout(() => carte.map.invalidateSize(), 80);
       }));
       app.querySelectorAll("[data-code-remise]").forEach((inp) =>
         inp.addEventListener("input", () => {
