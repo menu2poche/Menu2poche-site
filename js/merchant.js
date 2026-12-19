@@ -156,8 +156,8 @@
         e.commandes += 1; parTel.set(cle, e);
       });
       const liste = [...parTel.values()].sort((a, b) => b.solde - a.solde);
-      if (!liste.length) return `<div class="vide"><p>Aucun client fidèle pour l'instant.<br>10 € d'achat = 1 point · 10 points = 1 € offert, avec le numéro de téléphone.</p></div>`;
-      return `<p style="color:var(--muted)">10 € d'achat = 1 point · 10 points = 1 € offert. Soldes calculés depuis les commandes payées.</p>
+      if (!liste.length) return `<div class="vide"><p>Aucun client fidèle pour l'instant.<br>10 € d'achat = 1 point · 1 point = 1 € offert, avec le numéro de téléphone.</p></div>`;
+      return `<p style="color:var(--muted)">10 € d'achat = 1 point · 1 point = 1 € offert. Soldes calculés depuis les commandes payées.</p>
         <div class="prod-liste">${liste.map((e) => `
           <div class="prod-ligne"><div class="prod-infos">
             <strong>⭐ ${esc(e.tel)}</strong>
