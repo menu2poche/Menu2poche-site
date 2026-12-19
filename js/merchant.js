@@ -91,6 +91,7 @@
           <strong>${esc(liv.adresse || "")}, ${esc(liv.code_postal || "")} ${esc(liv.ville || "")}</strong>
           ${liv.precisions ? `<br>Précisions : ${esc(liv.precisions)}` : ""}
           <br><span style="opacity:.85">Frais de livraison : ${liv.frais_cents ? eur(liv.frais_cents) : "offerte (dès 25 €)"}${liv.parti ? " · Livreur parti" + (liv.parti_a ? " à " + heure(liv.parti_a) : "") : ""}</span>
+          ${liv.gps && liv.gps.statut === "actif" ? `<br>📍 GPS livreur actif : le client voit sa position en direct.` : ""}
           ${liv.code_confirmation ? `<br>🔑 Code de confirmation client : <strong style="font-size:1.15rem;letter-spacing:.12em">${esc(liv.code_confirmation)}</strong> <span style="opacity:.85">(si le client l'a perdu)</span>` : ""}</div>` : ""}
         ${metaFidelite(c) ? `<div class="prep-badge">⭐ Fidélité ${esc(metaFidelite(c).telephone || "")} : +${metaFidelite(c).points_gagnes || 0} point${(metaFidelite(c).points_gagnes || 0) > 1 ? "s" : ""}${metaFidelite(c).points_utilises ? ` · −${metaFidelite(c).points_utilises} points utilisés (−${eur(metaFidelite(c).reduction_cents || 0)})` : ""}</div>` : ""}
         <ul>${(c.lignes || []).filter((l) => !l._meta).map((l) => `<li><strong>${l.qte} × ${esc(l.nom)}</strong>
@@ -266,7 +267,10 @@
         const c = commandes.find((x) => x.id === b.dataset.livreur);
         if (!c) return;
         const lignes = (c.lignes || []).map((l) =>
-          l && l._meta === "livraison" ? { ...l, parti: true, parti_a: new Date().toISOString() } : l);
+          l && l._meta === "livraison"
+            ? { ...l, parti: true, parti_a: new Date().toISOString(),
+                gps: l.gps && l.gps.statut === "actif" ? l.gps : { statut: "en_attente" } }
+            : l);
         await window.M2P.majCommande(c.id, { lignes });
         commandes = await window.M2P.listerCommandes(slug);
         toast("Le livreur est parti : commande retirée de la file, le client le voit dans son suivi.");
@@ -304,12 +308,19 @@
       rendre();
     })();
 
+    const signatureSansPosition = (cs) => JSON.stringify(cs.map((c) => ({
+      ...c,
+      lignes: (c.lignes || []).map((l) => l && l._meta === "livraison" && l.gps
+        ? { ...l, gps: { statut: l.gps.statut || "" } } : l),
+    })));
     return window.M2P.surCommandes(slug, (cs) => {
       const nouvelles = cs.filter((c) => idsConnus && !idsConnus.has(c.id) && c.statut === "nouvelle");
+      const avant = signatureSansPosition(commandes);
       commandes = cs;
       idsConnus = new Set(cs.map((c) => c.id));
       if (nouvelles.length && connecte()) bip();
-      if (commerce && connecte()) rendre();
+      // Simple position GPS du livreur : pas de re-rendu du tableau.
+      if (commerce && connecte() && signatureSansPosition(cs) !== avant) rendre();
     });
   };
 })();
