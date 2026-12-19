@@ -188,3 +188,15 @@ body.f716 .marqueur-carte{background:transparent;border:0}
 body.f716 .marqueur-carte span{display:flex;align-items:center;justify-content:center;width:40px;height:40px;font-size:28px;background:rgba(255,90,0,.92);border:2px solid #fff;border-radius:50%;box-shadow:0 6px 18px rgba(0,0,0,.45)}
 body.f716 .suivi-carte .leaflet-control-attribution{font-size:10px}
 body.f716 .livreur-gps-bandeau{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;background:rgba(255,90,0,.12);border:1px solid #ff5a00;color:#ffd9c2;border-radius:14px;padding:14px 16px;line-height:1.5;margin:14px 0}
+
+/* Carte GPS intégrée page livreur : itinéraire sans quitter la page. */
+body.f716 .livreur-carte-bloc{position:relative;margin:16px 0 4px}
+body.f716 .livreur-carte{height:340px;border-radius:16px;overflow:hidden;border:2px solid #ff5a00;z-index:0;background:#1b1b1b}
+body.f716 .livreur-carte .leaflet-control-attribution{font-size:10px}
+body.f716 .livreur-carte-controles{position:absolute;top:10px;right:10px;z-index:500;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+body.f716 .livreur-carte-btn{background:rgba(10,10,10,.88);color:#fff;border:1px solid #ff5a00;border-radius:999px;padding:10px 14px;font:inherit;font-weight:800;font-size:.92rem;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+body.f716 .livreur-carte-btn:active{opacity:.75}
+body.f716 .livreur-carte-info{color:#ffb37a;font-weight:900;font-size:1.08rem;line-height:1.45;margin:10px 0 0}
+body.f716 .livreur-carte-bloc.plein-ecran{position:fixed;inset:0;z-index:300;margin:0;background:#000;display:flex;flex-direction:column}
+body.f716 .livreur-carte-bloc.plein-ecran .livreur-carte{flex:1;height:auto;border:0;border-radius:0}
+body.f716 .livreur-carte-bloc.plein-ecran .livreur-carte-info{padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:#111;margin:0}
