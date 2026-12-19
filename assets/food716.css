@@ -180,3 +180,11 @@ body.f716 .suivi-fleche:disabled{opacity:.3;cursor:default}
 body.f716 .suivi-compteur{color:#ffb37a;font-weight:800;text-align:center;margin:8px 0 0}
 body.f716 .suivi-terminee{background:#14532d;color:#86efac;border-radius:999px;padding:3px 12px;font-size:.85rem;font-weight:800;white-space:nowrap}
 #suivi-carrousel{touch-action:pan-y}
+
+/* Suivi GPS livreur : carte Leaflet dans le suivi client. */
+body.f716 .suivi-carte{height:280px;border-radius:16px;overflow:hidden;border:2px solid #ff5a00;margin:14px 0 8px;z-index:0;background:#1b1b1b}
+body.f716 .suivi-carte-msg{color:#ffb37a;font-weight:800;line-height:1.5;margin:10px 0}
+body.f716 .marqueur-carte{background:transparent;border:0}
+body.f716 .marqueur-carte span{display:flex;align-items:center;justify-content:center;width:40px;height:40px;font-size:28px;background:rgba(255,90,0,.92);border:2px solid #fff;border-radius:50%;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+body.f716 .suivi-carte .leaflet-control-attribution{font-size:10px}
+body.f716 .livreur-gps-bandeau{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;background:rgba(255,90,0,.12);border:1px solid #ff5a00;color:#ffd9c2;border-radius:14px;padding:14px 16px;line-height:1.5;margin:14px 0}
