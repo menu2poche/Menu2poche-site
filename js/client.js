@@ -94,7 +94,7 @@
             <span aria-hidden="true">⌕</span>
             <input id="recherche" type="search" placeholder="Rechercher un plat, un ingrédient…" value="${esc(recherche)}" aria-label="Rechercher un plat">
           </div>
-          ${suivi ? `<button class="f716-suivi-bandeau" id="voir-suivi"><span class="point"></span><span>Commande ${esc(suivi.numero || "")} : ${(() => { const liv = metaLivraison(suivi); if (liv && suivi.statut === "servie") return "Livrée"; if (liv && liv.parti) return "Le livreur est parti"; if (liv && suivi.statut === "prete") return "Prête, le livreur arrive"; return {nouvelle:"Envoyée en cuisine",preparation:"En préparation",prete:"Prête à récupérer",servie:"Prête à récupérer",annulee:"Annulée"}[suivi.statut] || esc(suivi.statut); })()}<br>Cliquez ici pour suivre votre commande</span></button>` : ""}
+          ${suivi ? `<button class="f716-suivi-bandeau" id="voir-suivi"><span class="point"></span><span>Commande ${esc(suivi.numero || "")} : ${(() => { const liv = metaLivraison(suivi); if (liv && suivi.statut === "servie") return "Livrée"; if (liv && liv.parti) return "En cours de livraison"; if (liv && suivi.statut === "prete") return "Prête, le livreur arrive"; return {nouvelle:"Envoyée en cuisine",preparation:"En préparation",prete:"Prête à récupérer",servie:"Prête à récupérer",annulee:"Annulée"}[suivi.statut] || esc(suivi.statut); })()}<br>Cliquez ici pour suivre votre commande</span></button>` : ""}
         </div>
       </div>`;
 
@@ -181,7 +181,7 @@
       const etapes = liv ? ["nouvelle", "preparation", "prete", "livreur", "livree"]
                          : ["nouvelle", "preparation", "prete"];
       const libelles = { nouvelle: "Envoyée en cuisine", preparation: "En préparation", prete: "Prête",
-        livreur: "Le livreur est parti", livree: "Livrée" };
+        livreur: "En cours de livraison", livree: "Livrée" };
       const idx = liv
         ? (cmd.statut === "servie" ? 4 : cmd.statut === "prete" ? (liv.parti ? 3 : 2) : etapes.indexOf(cmd.statut))
         : (cmd.statut === "servie" ? 2 : etapes.indexOf(cmd.statut));
