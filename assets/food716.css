@@ -200,3 +200,19 @@ body.f716 .livreur-carte-info{color:#ffb37a;font-weight:900;font-size:1.08rem;li
 body.f716 .livreur-carte-bloc.plein-ecran{position:fixed;inset:0;z-index:300;margin:0;background:#000;display:flex;flex-direction:column}
 body.f716 .livreur-carte-bloc.plein-ecran .livreur-carte{flex:1;height:auto;border:0;border-radius:0}
 body.f716 .livreur-carte-bloc.plein-ecran .livreur-carte-info{padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:#111;margin:0}
+
+/* Tournée optimisée livreur : arrêts numérotés au plus proche voisin. */
+body.f716 .tournee{background:rgba(255,90,0,.08);border:1px solid #ff5a00;border-radius:16px;padding:16px;margin:16px 0}
+body.f716 .tournee h2{margin:0 0 6px;font-size:1.25rem}
+body.f716 .tournee-carte{height:320px;margin:14px 0 10px}
+body.f716 .tournee-total{color:#ffb37a;font-weight:800;line-height:1.5;margin:8px 0 12px}
+body.f716 .tournee-arret{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;background:rgba(10,10,10,.55);color:#fff;border:2px solid rgba(255,179,122,.45);border-radius:14px;padding:12px;margin:0 0 10px;font:inherit;cursor:pointer}
+body.f716 .tournee-arret.choisi{border-color:#ff5a00;background:rgba(255,90,0,.18)}
+body.f716 .tournee-numero{flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:50%;background:#ff5a00;color:#fff;font-weight:900;font-size:1.15rem;border:2px solid #fff}
+body.f716 .tournee-arret.choisi .tournee-numero{background:#fff;color:#ff5a00}
+body.f716 .tournee-texte{line-height:1.45}
+body.f716 .tournee-etape{color:#ffb37a;font-weight:700}
+body.f716 .tournee-badge{color:#ffb37a;font-weight:900}
+body.f716 .tournee-badge:empty{display:none}
+body.f716 .marqueur-arret{background:transparent;border:0}
+body.f716 .marqueur-arret span{display:flex;align-items:center;justify-content:center;width:38px;height:38px;font-size:1.15rem;font-weight:900;background:#ff5a00;color:#fff;border:2px solid #fff;border-radius:50%;box-shadow:0 6px 18px rgba(0,0,0,.45)}
