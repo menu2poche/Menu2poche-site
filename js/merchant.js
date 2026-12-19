@@ -35,6 +35,7 @@
     }
     const metaPrep = (c) => (c.lignes || []).find((l) => l && l._meta === "preparation") || null;
     const metaLivraison = (c) => (c.lignes || []).find((l) => l && l._meta === "livraison") || null;
+    const metaFidelite = (c) => (c.lignes || []).find((l) => l && l._meta === "fidelite") || null;
     const estPayee = (c) => c.paiement_statut === "payee_en_ligne" || c.paiement_statut === "payee_comptoir";
     const terminee = (c) => c.statut === "servie" && estPayee(c)
       || (c.statut === "prete" && estPayee(c) && !metaLivraison(c));
@@ -85,7 +86,8 @@
         ${liv ? `<div class="livraison-bloc">🛵 <strong>Livraison</strong> — ${esc(liv.nom || "")} · ${esc(liv.telephone || "")}<br>
           <strong>${esc(liv.adresse || "")}, ${esc(liv.ville || "")}</strong>
           ${liv.precisions ? `<br>Précisions : ${esc(liv.precisions)}` : ""}
-          <br><span style="opacity:.85">Frais de livraison : à confirmer${liv.parti ? " · Livreur parti" + (liv.parti_a ? " à " + heure(liv.parti_a) : "") : ""}</span></div>` : ""}
+          <br><span style="opacity:.85">Frais de livraison : ${liv.frais_cents ? eur(liv.frais_cents) : "offerte (dès 25 €)"}${liv.parti ? " · Livreur parti" + (liv.parti_a ? " à " + heure(liv.parti_a) : "") : ""}</span></div>` : ""}
+        ${metaFidelite(c) ? `<div class="prep-badge">⭐ Fidélité ${esc(metaFidelite(c).telephone || "")} : +${metaFidelite(c).points_gagnes || 0} point${(metaFidelite(c).points_gagnes || 0) > 1 ? "s" : ""}${metaFidelite(c).points_utilises ? ` · −${metaFidelite(c).points_utilises} points utilisés (−${eur(metaFidelite(c).reduction_cents || 0)})` : ""}</div>` : ""}
         <ul>${(c.lignes || []).filter((l) => !l._meta).map((l) => `<li><strong>${l.qte} × ${esc(l.nom)}</strong>
           ${l.options && l.options.length ? `<br><span style="color:var(--muted)">${esc(l.options.join(" · "))}</span>` : ""}
           ${l.sauces && l.sauces.length ? `<br><span style="color:var(--muted)">Sauces : ${esc(l.sauces.join(", "))}</span>` : ""}
@@ -144,6 +146,26 @@
         </div>`).join("");
     }
 
+    function rendreFidelite() {
+      const parTel = new Map();
+      commandes.filter((c) => c.statut !== "annulee").forEach((c) => {
+        const m = metaFidelite(c); if (!m) return;
+        const cle = String(m.telephone || "").replace(/\D/g, "");
+        const e = parTel.get(cle) || { tel: m.telephone, solde: 0, commandes: 0 };
+        e.solde += (m.points_gagnes || 0) - (m.points_utilises || 0);
+        e.commandes += 1; parTel.set(cle, e);
+      });
+      const liste = [...parTel.values()].sort((a, b) => b.solde - a.solde);
+      if (!liste.length) return `<div class="vide"><p>Aucun client fidèle pour l'instant.<br>10 € d'achat = 1 point · 10 points = 1 € offert, avec le numéro de téléphone.</p></div>`;
+      return `<p style="color:var(--muted)">10 € d'achat = 1 point · 10 points = 1 € offert. Soldes calculés depuis les commandes payées.</p>
+        <div class="prod-liste">${liste.map((e) => `
+          <div class="prod-ligne"><div class="prod-infos">
+            <strong>⭐ ${esc(e.tel)}</strong>
+            <span>${e.commandes} commande${e.commandes > 1 ? "s" : ""} avec points</span></div>
+            <strong style="font-size:1.15rem;color:var(--orange)">${e.solde} point${e.solde > 1 ? "s" : ""}</strong>
+          </div>`).join("")}</div>`;
+    }
+
     function rendre() {
       if (!commerce) return;
       if (!connecte()) return rendreCode();
@@ -176,8 +198,10 @@
           <button class="onglet ${onglet === "file" ? "sel" : ""}" data-onglet="file">Commandes en cours (${file.length})</button>
           <button class="onglet ${onglet === "historique" ? "sel" : ""}" data-onglet="historique">Toutes les commandes de la journée</button>
           <button class="onglet ${onglet === "produits" ? "sel" : ""}" data-onglet="produits">Produits${(commerce.ruptures || []).length ? ` (${commerce.ruptures.length} en rupture)` : ""}</button>
+          ${slug === "food-716-b" ? `<button class="onglet ${onglet === "fidelite" ? "sel" : ""}" data-onglet="fidelite">⭐ Fidélité</button>` : ""}
         </div>
-        ${onglet === "produits" ? rendreProduits()
+        ${onglet === "fidelite" ? rendreFidelite()
+        : onglet === "produits" ? rendreProduits()
         : onglet === "file" ? (file.length ? file.map(carteCommande).join("")
           : `<div class="vide"><p style="font-size:2.4rem;margin:0">🍽️</p><p>Aucune commande en cours.<br>Les nouvelles commandes apparaîtront ici automatiquement${sonActif ? ", avec l'alerte sonore" : ""}.</p></div>`)
         : `

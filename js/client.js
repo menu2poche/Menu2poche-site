@@ -14,7 +14,27 @@
     app.innerHTML = `<div class="vide"><p>Chargement du menu…</p></div>`;
 
     const sauverPanier = () => localStorage.setItem("m2p_panier_" + slug, JSON.stringify(panier));
-    const totalPanier = () => panier.reduce((n, l) => n + l.prix_cents * l.qte, 0);
+    const totalBrut = () => panier.reduce((n, l) => n + l.prix_cents * l.qte, 0);
+    // Fidélité Food 716 B : 10 € d'achat = 1 point, 10 points = 1 € offert.
+    // Identifiant = numéro de téléphone, sans compte. Solde calculé depuis
+    // les commandes du commerce (meta "fidelite" dans lignes), partagé Supabase.
+    let fideliteTel = localStorage.getItem("m2p_fidelite_tel_" + slug) || "";
+    let fideliteUtiliser = false;
+    const normTel = (t) => String(t || "").replace(/\D/g, "").replace(/^33/, "0");
+    const metaFidelite = (c) => (c.lignes || []).find((l) => l && l._meta === "fidelite") || null;
+    function soldePoints(tel) {
+      const n = normTel(tel);
+      if (n.length < 8) return 0;
+      return commandes.filter((c) => c.statut !== "annulee")
+        .reduce((s, c) => { const m = metaFidelite(c);
+          return m && normTel(m.telephone) === n
+            ? s + (m.points_gagnes || 0) - (m.points_utilises || 0) : s; }, 0);
+    }
+    const tranchesPoints = () => slug === "food-716-b" && fideliteUtiliser
+      ? Math.min(Math.floor(soldePoints(fideliteTel) / 10), Math.floor(totalBrut() / 100)) : 0;
+    const reductionPoints = () => tranchesPoints() * 100;
+    const totalPanier = () => Math.max(0, totalBrut() - reductionPoints());
+    const fraisLivraison = () => totalBrut() >= 2500 ? 0 : 390;
     const nbArticles = () => panier.reduce((n, l) => n + l.qte, 0);
 
     function rendre() {
@@ -97,6 +117,7 @@
         ${!est716 && suivi ? blocSuivi(suivi) : ""}
         ${est716 && catSel && suivi ? blocSuivi(suivi) : ""}
         ${!est716 ? `<input class="recherche" id="recherche" type="search" placeholder="Rechercher un plat, un burger, une pizza…" value="${esc(recherche)}">` : ""}
+        ${slug === "food-716-b" ? `<div class="f716-infos-b">⭐ Fidélité : 10 € d'achat = 1 point · 10 points = 1 € offert, avec votre numéro de téléphone, sans compte.<br>🛵 Livraison 3,90 € · <strong>offerte dès 25 € d'achat</strong></div>` : ""}
         ${corps}
         <p style="color:var(--muted);text-align:center;margin-top:44px;font-size:.9rem">
           Menu digital créé par <a href="/" style="font-weight:800;color:var(--orange)">Menu2Poche</a> · Prix et allergènes validés par le commerçant.</p>
@@ -173,7 +194,7 @@
         </div>
         ${textePreparation(cmd)}
         <p style="color:var(--muted);margin:0">${liv
-          ? `🛵 Livraison : ${esc(liv.adresse)}, ${esc(liv.ville)} · ${cmd.statut === "servie" ? "Livrée, bon appétit !" : liv.parti ? "Le livreur est en route !" : "Payée en ligne (frais de livraison à confirmer)."}`
+          ? `🛵 Livraison : ${esc(liv.adresse)}, ${esc(liv.ville)} · ${cmd.statut === "servie" ? "Livrée, bon appétit !" : liv.parti ? "Le livreur est en route !" : (liv.frais_cents ? `Payée en ligne, livraison ${eur(liv.frais_cents)} incluse.` : "Payée en ligne, livraison offerte.")}`
           : cmd.type === "sur_place"
           ? `Table ${esc(cmd.table_numero)} · ${cmd.paiement_statut === "payee_comptoir" ? "Payée au comptoir, merci !" : "À régler au comptoir."}`
           : "Commande payée en ligne. Présentez votre numéro au comptoir."}</p>`}
@@ -363,21 +384,40 @@
             <span>${esc(s.item.name)} · ${eur(s.item.priceCents)}</span>
             <button class="btn btn-orange" id="p-suggestion" style="padding:10px 18px">Ajouter</button>
           </div></div>` : ""}
+        ${reductionPoints() ? `<div style="display:flex;justify-content:space-between;margin:14px 0 0;color:var(--orange);font-weight:800">
+          <span>⭐ Points utilisés (${tranchesPoints() * 10} points)</span><span>−${eur(reductionPoints())}</span></div>` : ""}
         <div style="display:flex;justify-content:space-between;font-size:1.2rem;font-weight:800;margin:18px 0">
           <span>Total</span><span>${eur(totalPanier())}</span></div>
         <label class="champ">Votre prénom (optionnel)<input id="p-nom" autocomplete="name" placeholder="Pour vous appeler quand c'est prêt"></label>
+        ${slug === "food-716-b" ? `
+        <div style="border:2px solid var(--orange);border-radius:14px;padding:14px 16px;margin-bottom:16px">
+          <h3 style="margin:0 0 6px">⭐ Points de fidélité</h3>
+          <p style="color:var(--muted);margin:0 0 12px">10 € d'achat = 1 point · 10 points = 1 € offert. Sans compte : votre numéro de téléphone suffit.</p>
+          <label class="champ">Votre téléphone<input id="fid-tel" type="tel" autocomplete="tel" placeholder="06 12 34 56 78" value="${esc(fideliteTel)}"></label>
+          <div id="fid-solde" style="font-weight:800;margin-bottom:8px">${fideliteTel ? `Vous avez ${soldePoints(fideliteTel)} point${soldePoints(fideliteTel) > 1 ? "s" : ""}.` : ""}</div>
+          <label style="display:flex;gap:10px;align-items:center;font-weight:700;cursor:pointer">
+            <input type="checkbox" id="fid-utiliser" ${fideliteUtiliser ? "checked" : ""} style="width:22px;height:22px">
+            Utiliser mes points en réduction (par tranches de 10 points = 1 €)
+          </label>
+          <p style="color:var(--muted);margin:10px 0 0">Cette commande vous fera gagner ${Math.floor(totalPanier() / 1000)} point${Math.floor(totalPanier() / 1000) > 1 ? "s" : ""} après paiement.</p>
+        </div>` : ""}
         <button class="btn btn-orange" id="p-payer" style="width:100%;margin-bottom:12px">Commander et payer en ligne · ${eur(totalPanier())}</button>
         ${slug === "food-716-b" ? `
         <div style="border-top:2px solid var(--gris2);padding-top:18px;margin-bottom:18px">
           <h3 style="margin:0 0 6px">🛵 Se faire livrer</h3>
-          <p style="color:var(--muted);margin:0 0 12px">Le livreur vous apporte votre commande. Frais de livraison : à confirmer (non inclus dans le total).</p>
+          <p style="color:var(--muted);margin:0 0 12px">Le livreur vous apporte votre commande. Livraison <strong>3,90 €</strong>, <strong>offerte dès 25 € d'achat</strong>.</p>
+          ${totalBrut() >= 2500
+            ? `<p style="font-weight:800;color:var(--orange);margin:0 0 12px">🎉 Livraison offerte !</p>`
+            : `<p style="font-weight:800;margin:0 0 6px">Plus que ${eur(2500 - totalBrut())} pour la livraison offerte</p>
+               <div style="height:10px;background:#333;border-radius:999px;overflow:hidden;margin-bottom:14px">
+                 <div style="height:100%;width:${Math.min(100, Math.round(totalBrut() / 25))}%;background:var(--orange)"></div></div>`}
           <label class="champ">Votre nom *<input id="liv-nom" autocomplete="name" placeholder="Nom pour le livreur"></label>
           <label class="champ">Téléphone *<input id="liv-tel" type="tel" autocomplete="tel" placeholder="06 12 34 56 78"></label>
           <label class="champ">Adresse de livraison *<input id="liv-adresse" autocomplete="street-address" placeholder="12 rue des Lilas"></label>
           <label class="champ">Ville *<input id="liv-ville" autocomplete="address-level2" placeholder="Belfort"></label>
           <label class="champ">Précisions (optionnel)<input id="liv-precisions" placeholder="Étage, code, repère…"></label>
           <div id="liv-erreur"></div>
-          <button class="btn btn-orange" id="p-livraison" style="width:100%">Se faire livrer · payer en ligne · ${eur(totalPanier())}</button>
+          <button class="btn btn-orange" id="p-livraison" style="width:100%">Se faire livrer · payer en ligne · ${eur(totalPanier() + fraisLivraison())}${fraisLivraison() ? " (dont 3,90 € de livraison)" : " · livraison offerte"}</button>
         </div>` : ""}
         <div style="border-top:2px solid var(--gris2);padding-top:18px">
           <h3 style="margin:0 0 6px">Vous mangez sur place ?</h3>
@@ -396,12 +436,22 @@
         panier.push({ nom: s.item.name, qte: 1, prix_cents: s.item.priceCents, options: [], sauces: [], sans: [] });
         sauverPanier(); ouvrirPanier();
       });
+      const fidTel = modal.querySelector("#fid-tel");
+      if (fidTel) fidTel.addEventListener("input", () => {
+        fideliteTel = fidTel.value;
+        localStorage.setItem("m2p_fidelite_tel_" + slug, fideliteTel);
+        const s = soldePoints(fideliteTel);
+        modal.querySelector("#fid-solde").textContent =
+          normTel(fideliteTel).length >= 8 ? `Vous avez ${s} point${s > 1 ? "s" : ""}.` : "";
+      });
+      const fidUse = modal.querySelector("#fid-utiliser");
+      if (fidUse) fidUse.addEventListener("change", () => { fideliteUtiliser = fidUse.checked; ouvrirPanier(); });
       modal.querySelector("#p-payer").addEventListener("click", () => ouvrirPaiement(modal.querySelector("#p-nom").value.trim()));
       const btnLiv = modal.querySelector("#p-livraison");
       if (btnLiv) btnLiv.addEventListener("click", () => {
         const val = (id) => modal.querySelector("#" + id).value.trim();
         const liv = { nom: val("liv-nom") || modal.querySelector("#p-nom").value.trim(),
-          telephone: val("liv-tel"), adresse: val("liv-adresse"),
+          telephone: val("liv-tel") || fideliteTel, adresse: val("liv-adresse"),
           ville: val("liv-ville"), precisions: val("liv-precisions") };
         if (!liv.nom || !liv.telephone || !liv.adresse || !liv.ville) {
           modal.querySelector("#liv-erreur").innerHTML =
@@ -431,9 +481,11 @@
         <button class="fermer" id="pay-fermer" aria-label="Fermer">×</button>
         <h2>Paiement</h2>
         <div class="bandeau-demo" style="border-radius:12px;margin:14px 0">Paiement de démonstration — aucun argent réel n'est débité. Le vrai paiement Stripe sera branché à la mise en service.</div>
+        ${livraison ? `<div style="display:flex;justify-content:space-between;margin:14px 0 0">
+          <span>🛵 Frais de livraison</span><span>${fraisLivraison() ? eur(fraisLivraison()) : "Offerte 🎉"}</span></div>` : ""}
         <div style="display:flex;justify-content:space-between;font-size:1.2rem;font-weight:800;margin:14px 0">
-          <span>Total à payer</span><span>${eur(totalPanier())}</span></div>
-        ${livraison ? `<p style="color:var(--muted);margin:0 0 14px">🛵 Livraison : ${esc(livraison.adresse)}, ${esc(livraison.ville)} · Frais de livraison : à confirmer (non inclus).</p>` : ""}
+          <span>Total à payer</span><span>${eur(totalPanier() + (livraison ? fraisLivraison() : 0))}</span></div>
+        ${livraison ? `<p style="color:var(--muted);margin:0 0 14px">🛵 Livraison : ${esc(livraison.adresse)}, ${esc(livraison.ville)}${fraisLivraison() ? ` · Plus que ${eur(2500 - totalBrut())} d'achat pour la livraison offerte.` : " · Livraison offerte dès 25 € d'achat."}</p>` : ""}
         <button class="btn btn-noir" id="pay-apple" style="width:100%;margin-bottom:10px"> Apple Pay (démo)</button>
         <button class="btn btn-ghost" id="pay-google" style="width:100%;margin-bottom:20px">G Pay · Google Pay (démo)</button>
         <h3 style="margin:0 0 6px">Ou par carte bancaire (démo)</h3>
@@ -444,7 +496,7 @@
           <label class="champ">Code à 3 chiffres<input id="pay-cvc" placeholder="test" autocomplete="off"></label>
         </div>
         <div id="pay-erreur"></div>
-        <button class="btn btn-orange" id="pay-carte" style="width:100%">Payer ${eur(totalPanier())} (démo)</button>`);
+        <button class="btn btn-orange" id="pay-carte" style="width:100%">Payer ${eur(totalPanier() + (livraison ? fraisLivraison() : 0))} (démo)</button>`);
       modal.querySelector("#pay-fermer").addEventListener("click", fermerModal);
       const payer = (moyen) => envoyerCommande({
         type: "en_ligne", table_numero: null, client_nom: nom,
@@ -467,14 +519,24 @@
 
     async function envoyerCommande(partiel) {
       const { livraison, ...reste } = partiel;
-      const lignes = livraison
-        ? [...panier, { _meta: "livraison", ...livraison, frais: "a_confirmer", parti: false }]
-        : panier;
+      const frais = livraison ? fraisLivraison() : 0;
+      const lignes = [...panier];
+      if (livraison) lignes.push({ _meta: "livraison", ...livraison, frais_cents: frais, parti: false });
+      // Points crédités seulement sur commande payée en ligne (pas sur place non payée).
+      const telFid = livraison ? livraison.telephone : fideliteTel;
+      let pointsGagnes = 0;
+      const reductionUtilisee = reductionPoints();
+      if (slug === "food-716-b" && reste.paiement_statut === "payee_en_ligne" && normTel(telFid).length >= 8) {
+        pointsGagnes = Math.floor(totalPanier() / 1000);
+        lignes.push({ _meta: "fidelite", telephone: telFid, points_gagnes: pointsGagnes,
+          points_utilises: tranchesPoints() * 10, reduction_cents: reductionPoints() });
+      }
       try {
         const cmd = await window.M2P.creerCommande({
-          commerce_slug: slug, lignes, total_cents: totalPanier(),
+          commerce_slug: slug, lignes, total_cents: totalPanier() + frais,
           statut: "nouvelle", ...reste,
         });
+        fideliteUtiliser = false;
         panier = []; sauverPanier();
         suiviId = cmd.id; localStorage.setItem("m2p_suivi_" + slug, cmd.id);
         commandes = await window.M2P.listerCommandes(slug);
@@ -485,11 +547,12 @@
             <p style="color:var(--muted);line-height:1.6">
               Numéro <strong style="color:var(--texte)">${esc(cmd.numero || "")}</strong> · ${eur(cmd.total_cents)}<br>
               ${livraison
-                ? `🛵 Livraison : ${esc(livraison.adresse)}, ${esc(livraison.ville)}.<br>Payée en ligne (démo) · frais de livraison à confirmer.`
+                ? `🛵 Livraison : ${esc(livraison.adresse)}, ${esc(livraison.ville)}.<br>Payée en ligne (démo) · ${frais ? "livraison " + eur(frais) + " incluse" : "livraison offerte"}.`
                 : cmd.type === "sur_place"
                 ? `Table ${esc(cmd.table_numero)} · à régler au comptoir.`
                 : "Payée en ligne (démo). Présentez votre numéro au comptoir."}
             </p>
+            ${pointsGagnes || reductionUtilisee ? `<p style="font-weight:800;color:var(--orange)">⭐ ${pointsGagnes ? `+${pointsGagnes} point${pointsGagnes > 1 ? "s" : ""} de fidélité` : ""}${reductionUtilisee ? ` · −${eur(reductionUtilisee)} de points utilisés` : ""}</p>` : ""}
             <button class="btn btn-orange" id="ok-suivi" style="width:100%">Suivre ma commande</button>
           </div>`);
         modal.querySelector("#ok-suivi").addEventListener("click", () => { fermerModal(); rendre(); });
